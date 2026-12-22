@@ -1,0 +1,55 @@
+name: Mise à jour des données
+
+# Chaque jour : radars (ministère de l'Intérieur), tronçons (OpenStreetMap, IGN) et caméras (Bulletin officiel de Paris).
+# Une source en panne n'empêche pas les autres ; ses données restent celles de la veille.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: donnees
+
+jobs:
+  maj:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet pypdf==6.7.5
+      - id: radars
+        continue-on-error: true
+        run: python tools/update_radars.py
+      - id: troncons
+        continue-on-error: true
+        run: python tools/build_troncons.py
+      - id: cameras
+        continue-on-error: true
+        run: python tools/update_cameras.py
+      - name: Enregistrer s'il y a du nouveau
+        run: |
+          # GitHub coupe les tâches quotidiennes d'un dépôt sans activité depuis 60 jours : une trace par semaine suffit
+          [ "$(date +%u)" = 1 ] && date -u +%F > data/derniere-verification.txt
+          git add data
+          if git diff --cached --quiet; then echo "Rien de nouveau"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Mise à jour automatique des données"
+          git push
+      - name: Signaler les arrêtés à vérifier
+        if: hashFiles('a_verifier.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Arrêtés de vidéoprotection à vérifier" --body-file a_verifier.md
+      - name: Prévenir si une source est en panne
+        if: steps.radars.outcome == 'failure' || steps.troncons.outcome == 'failure' || steps.cameras.outcome == 'failure'
+        run: |
+          echo "radars : ${{ steps.radars.outcome }}, tronçons : ${{ steps.troncons.outcome }}, caméras : ${{ steps.cameras.outcome }}"
+          exit 1

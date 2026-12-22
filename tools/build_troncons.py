@@ -1,8 +1,8 @@
 """Écrit data/troncons.json : début, fin et trajet des radars tronçons.
 
-Usage : python tools/build_troncons.py <osm_avg.json>
+Usage : python tools/build_troncons.py [osm_avg.json]
 
-osm_avg.json : export Overpass des relations enforcement=average_speed avec leurs nœuds (OpenStreetMap, ODbL).
+osm_avg.json : export Overpass (téléchargé si absent) des relations enforcement=average_speed avec leurs nœuds (OpenStreetMap, ODbL).
 La liste officielle (data/radars.json) décide quels radars existent ; OpenStreetMap ne donne que les deux
 bouts, et le trajet par la route est calculé par l'itinéraire IGN. Sans correspondance à moins de 400 m,
 ou si le trajet est incohérent, le radar reste un simple point.
@@ -46,8 +46,27 @@ def shift(a, b, w):
     return (a[0] + dy, a[1] + dx), (b[0] + dy, b[1] + dx)
 
 
+QUERY = '[out:json][timeout:60];relation["type"="enforcement"]["enforcement"="average_speed"](41.2,-5.3,51.2,9.7);out body;node(r);out skel;'
+SERVERS = "https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"
+
+
+def download():
+    for n, url in enumerate(SERVERS * 3):
+        time.sleep(10 * (n // 2))
+        try:
+            req = urllib.request.Request(url, urllib.parse.urlencode({"data": QUERY}).encode(), {"User-Agent": "paris-camera-map/1.0"})
+            els = json.load(urllib.request.urlopen(req, timeout=75))["elements"]
+            if sum(e["type"] == "relation" for e in els) > 200:      # réponse tronquée : on ne touche à rien
+                return els
+        except (OSError, ValueError) as ex:
+            print(url, ex)
+    raise SystemExit("OpenStreetMap ne répond pas : tronçons inchangés")
+
+
 def main():
-    els = json.load(open(sys.argv[1], encoding="utf-8"))
+    els = json.load(open(sys.argv[1], encoding="utf-8")) if len(sys.argv) > 1 else download()
+    path = os.path.join(DATA, "troncons.json")
+    old = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
     nodes = {e["id"]: (e["lat"], e["lon"]) for e in els if e["type"] == "node"}
     rels = []
     for e in els:
@@ -64,7 +83,13 @@ def main():
         near = sorted((min(dist(here, p) for p in x[4]), x) for x in rels)
         near = [x for d, x in near if d < 400 and x[1] in ("", str(r.get("v", "")))]
         near.sort(key=lambda x: x[0] in used)           # deux radars face à face : un sens chacun
+        had = old.get(r["i"])
         for rid, _, a, b, _ in near:
+            ends = [round(x, 5) for x in a + b]
+            if had and had["o"] == rid and had.get("e") == ends:     # rien n'a bougé : pas de nouveau calcul
+                out[r["i"]] = had
+                used.add(rid)
+                break
             straight = dist(a, b)
             length, line = route(a, b)
             for w in (12, 25, -12):                     # détour = départ accroché à la chaussée d'en face : on décale vers la droite
@@ -79,13 +104,15 @@ def main():
             gap = max(dist(line[0], a), dist(line[-1], b))
             print(r["i"], rid, "ligne droite", round(straight), "m | route", round(length), "m | écart", round(gap), "m")
             if 300 < length < 30000 and length < 1.3 * straight + 200 and gap < 60:
-                out[r["i"]] = {"m": round(length), "p": line, "o": rid}
+                out[r["i"]] = {"m": round(length), "p": line, "o": rid, "e": ends}
                 used.add(rid)
                 break
         if r["i"] not in out:
             no.append(r["i"])
     print(len(out), "tronçons tracés | sans extrémités connues :", len(no), no)
-    with open(os.path.join(DATA, "troncons.json"), "w", encoding="utf-8", newline="\n") as f:
+    if len(out) < 0.7 * len(old):
+        raise SystemExit("trop de tronçons disparus : fichier inchangé")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, separators=(",", ":"))
 
 

@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Caméras Paris">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23ff4d4f' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23ff4d4f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="css/style.css?v=16">
+<link rel="stylesheet" href="css/style.css?v=17">
 </head>
 <body>
 <div id="map" aria-label="Carte des caméras de Paris"></div>
@@ -95,7 +95,7 @@
     <p><span class="dot" style="--c:var(--tmp)"></span>Temporaires : caméras autorisées pour quelques mois par un arrêté de 2026. <span class="dot" style="--c:var(--hp)"></span>Hors Paris : sites de la même liste à Boulogne, Bagnolet, Saint-Denis, Viry-Châtillon et sur l'autoroute A1. <span class="dot" style="--c:var(--ret)"></span>Retirées : sites absents de la liste de 2023, ou dont l'autorisation est finie ; leur zone ne compte pas dans la couverture.</p>
 
     <h3>Radars</h3>
-    <p><span class="dot" style="--c:var(--radar)"></span>Radars fixes de toute la France : <a href="https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france" target="_blank" rel="noopener">liste officielle du ministère de l'Intérieur</a>. <span id="radar-date"></span> Le site vérifie chaque jour si une nouvelle liste est parue. Les voitures-radars et les radars déplaçables n'y figurent pas. Pour une partie des radars tronçons, le début et la fin viennent d'OpenStreetMap et le trajet de l'IGN ; les autres restent de simples points.</p>
+    <p><span class="dot" style="--c:var(--radar)"></span>Radars fixes de toute la France : <a href="https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france" target="_blank" rel="noopener">liste officielle du ministère de l'Intérieur</a>. <span id="radar-date"></span> Les voitures-radars et les radars de chantier déplaçables n'y figurent pas : leur position n'est pas publiée. Chaque jour, le site cherche une nouvelle liste de radars et de nouveaux arrêtés de caméras à Paris. Pour une partie des radars tronçons, le début et la fin viennent d'OpenStreetMap et le trajet de l'IGN ; les autres restent de simples points.</p>
 
     <h3>Champ de vision</h3>
     <p>Chaque caméra affiche ce qu'elle peut voir : une zone foncée (jusqu'à 50 m) où une personne est identifiable, une zone claire (jusqu'à 150 m) où elle est seulement détectée. Une rue sans couleur n'est vue par aucune caméra de la liste.</p>
@@ -113,10 +113,11 @@
 <div id="toast" class="toast glass" role="status" hidden></div>
 
 <script src="vendor/maplibre-gl.js"></script>
-<script src="data/cameras.js?v=16"></script>
-<script src="data/fov.js?v=16"></script>
-<script src="js/fov.js?v=16"></script>
-<script src="js/radar-icons.js?v=16"></script>
-<script src="js/app.js?v=16"></script>
+<script src="data/cameras.js?v=17"></script>
+<script src="data/nouvelles.js"></script>
+<script src="data/fov.js?v=17"></script>
+<script src="js/fov.js?v=17"></script>
+<script src="js/radar-icons.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
 </body>
 </html>

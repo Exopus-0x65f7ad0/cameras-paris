@@ -2,6 +2,13 @@
   'use strict';
 
   const cams = window.CAMERAS || [];
+  // arrêtés trouvés par la mise à jour quotidienne : à la suite, car les champs de vision suivent l'ordre de la base
+  const nBase = cams.length;
+  (window.CAMERAS_NEW || []).forEach(c => {
+    const old = c.z && cams.find(x => x.id === c.z);
+    if (old) Object.assign(old, { id: c.id, e: c.e, pv: c.pv });   // autorisation renouvelée
+    else if (!c.z) cams.push(c);
+  });
   // une autorisation temporaire dont la date de fin est passée n'est plus active
   const today = new Date().toLocaleDateString('sv-SE');
   cams.forEach(c => { if (c.c === 'tmp' && c.e < today) c.c = 'ret'; });
@@ -623,7 +630,7 @@
   const KY = 110574, RAD = Math.PI / 180;
   const kx = lat => 111320 * Math.cos(lat * RAD);
   const FOV_ZOOM = 11;
-  const FOV = window.FOV && window.FOV.v === 2 && window.FOV.n === cams.length ? window.FOV : null;
+  const FOV = window.FOV && window.FOV.v === 2 && window.FOV.n === nBase ? window.FOV : null;
   const R1 = FOV ? FOV.r1 : 50, R2 = FOV ? FOV.r2 : 150;
   const fovCache = new Map();
   function fovOf(i) {
