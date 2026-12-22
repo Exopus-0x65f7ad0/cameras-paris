@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Caméras de Paris — la carte</title>
+<meta name="description" content="Carte des caméras de Paris : les caméras officielles du plan de vidéoprotection de la Préfecture de police (PVPP), la vidéo-verbalisation et ce que voit chaque caméra.">
+<meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0f11" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Caméras Paris">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23ff4d4f' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23ff4d4f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/style.css?v=11">
+</head>
+<body>
+<div id="map" aria-label="Carte des caméras de Paris"></div>
+
+<header class="top">
+  <div class="searchbar glass">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Rechercher une adresse, une rue…" aria-label="Rechercher une adresse">
+    <button id="clear" class="iconbtn small" aria-label="Effacer" hidden>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <ul id="results" class="results glass" hidden></ul>
+  <div id="chips" class="chips" role="group" aria-label="Filtrer par type de caméra"></div>
+</header>
+
+<div class="side">
+  <button id="btn-fov" class="iconbtn glass" aria-label="Afficher les champs de vision" aria-pressed="true">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+  </button>
+  <button id="btn-locate" class="iconbtn glass" aria-label="Suivre ma position" aria-pressed="false">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="nav" d="M12 3.2 19.3 20 12 16.4 4.7 20z"/></svg>
+  </button>
+  <button id="btn-theme" class="iconbtn glass" aria-label="Changer de thème">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+  </button>
+  <button id="btn-info" class="iconbtn glass" aria-label="À propos des données">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".9" class="fill"/></svg>
+  </button>
+</div>
+
+<div id="hud" class="hud glass" hidden>
+  <button id="hud-near" type="button" class="hud-cell">
+    <span class="hud-k">Plus proche</span>
+    <span class="hud-v"><i id="hud-dot"></i><b id="hud-near-v">—</b></span>
+  </button>
+  <button id="hud-seen" type="button" class="hud-cell" aria-label="Nombre de caméras dont le champ estimé couvre votre position">
+    <span class="hud-k">Vous voient</span>
+    <span class="hud-v"><b id="hud-seen-v">—</b></span>
+  </button>
+  <button id="hud-trip" type="button" class="hud-cell" aria-label="Distance parcourue, toucher pour remettre à zéro">
+    <span class="hud-k">Parcouru</span>
+    <span class="hud-v"><b id="hud-trip-v">0 m</b></span>
+  </button>
+</div>
+
+<div id="counter" class="counter glass" aria-live="polite"></div>
+
+<div id="scrim" class="scrim" hidden></div>
+
+<section id="sheet" class="sheet" aria-hidden="true" role="dialog" aria-label="Détail de la caméra">
+  <div class="grab" aria-hidden="true"></div>
+  <button class="iconbtn small close" data-close aria-label="Fermer">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+  <div id="sheet-body"></div>
+</section>
+
+<section id="info" class="sheet tall" aria-hidden="true" role="dialog" aria-label="À propos">
+  <div class="grab" aria-hidden="true"></div>
+  <button class="iconbtn small close" data-close aria-label="Fermer">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+  <div class="prose">
+    <p class="eyebrow">À propos</p>
+    <h2>Caméras de Paris</h2>
+    <p id="info-total" class="lead"></p>
+
+    <h3>D'où viennent les données</h3>
+    <p>Uniquement de publications officielles :</p>
+    <ul>
+      <li><b>La carte de la Préfecture de police.</b> Les caméras du plan de vidéoprotection pour Paris (PVPP), telles que la Préfecture les affichait sur sa carte en ligne : export officiel du 15 novembre 2018, publié par le ministère de l'Intérieur sur data.gouv.fr, avec le numéro et la date de mise en service de chaque caméra. La carte Google Maps « vidéoverbalisation à Paris » reprend ce même fichier : ses 1 339 caméras sont toutes ici, sans doublon.</li>
+      <li><b>L'arrêté du préfet de police du 24 janvier 2019</b> (PDF, Bulletin officiel de la Ville de Paris du 1<sup>er</sup> février 2019). Ses annexes listent tous les emplacements autorisés ; ceux qui ne figuraient pas sur la carte ont été placés d'après leur adresse.</li>
+      <li><b><a href="https://bovp.apps.paris.fr/index.php?lvl=notice_display&amp;id=15036" target="_blank" rel="noopener">L'arrêté DUPA n° 2023-0727 du 18 juillet 2023</a></b> (Bulletin officiel de la Ville de Paris). C'est la liste complète la plus récente que nous ayons trouvée : elle décide des caméras affichées et de leur catégorie. Elle donne le lieu, pas les coordonnées : les nouveaux sites sont placés au croisement ou à l'adresse indiqués. Les sites qui n'y figurent plus, ou qu'elle dit abandonnés ou retirés, sont affichés en gris.</li>
+    </ul>
+    <p>Aucune caméra ne vient d'un relevé de particuliers.</p>
+
+    <h3>Vidéo-verbalisation</h3>
+    <p>À Paris, les infractions sont constatées à distance depuis les caméras du PVPP. Les points <span class="dot" style="--c:var(--vv)"></span>Vidéo-verbalisation sont les caméras que l'annexe 2 de l'arrêté de 2023 rend visibles par les agents habilités de la Ville de Paris, chargés de cette verbalisation. Les points <span class="dot" style="--c:var(--pvpp)"></span>Police ne figurent pas dans cette annexe. La police, elle, peut consulter toutes les caméras.</p>
+    <p><span class="dot" style="--c:var(--tmp)"></span>Temporaires : caméras autorisées pour quelques mois par un arrêté de 2026. <span class="dot" style="--c:var(--hp)"></span>Hors Paris : sites de la même liste à Boulogne, Bagnolet, Saint-Denis, Viry-Châtillon et sur l'autoroute A1. <span class="dot" style="--c:var(--ret)"></span>Retirées : sites absents de la liste de 2023, ou dont l'autorisation est finie ; leur zone ne compte pas dans la couverture.</p>
+
+    <h3>Champ de vision</h3>
+    <p>Chaque caméra affiche ce qu'elle peut voir : une zone foncée (jusqu'à 50 m) où une personne est identifiable, une zone claire (jusqu'à 150 m) où elle est seulement détectée. Une rue sans couleur n'est vue par aucune caméra de la liste.</p>
+    <p>Le calcul part des façades de tous les bâtiments de Paris, de leur hauteur mesurée par l'IGN, des murs d'enceinte et haies mesurés au laser, et du relief (rues en pente, quais, ponts). La caméra est supposée perchée à 6 m : la vue s'arrête au premier immeuble, les angles de rue sont respectés au mètre près. Un obstacle plus bas que la caméra (mur, haie, kiosque, garage) ne cache que les personnes juste derrière lui ; au-delà, la caméra voit de nouveau. Les caméras du PVPP sont des dômes orientables, elles peuvent donc regarder dans toutes les directions. Si la position officielle tombe dans un immeuble, la caméra est replacée dehors, côté rue.</p>
+    <p>Les portées sont des valeurs types, pas des mesures. Arbres, véhicules et mobilier urbain ne sont pas pris en compte.</p>
+    <p>Avec la localisation, « Vous voient » compte les caméras dont le champ estimé couvre votre position.</p>
+
+    <h3>Limites</h3>
+    <p>La liste officielle date de juillet 2023 : les caméras installées, déplacées ou retirées depuis n'y figurent pas. En septembre 2026, un vœu du conseil du 8<sup>e</sup> arrondissement parle de 1 614 sites : il en manque donc plus d'une centaine ici, dont nous n'avons pas trouvé la liste détaillée. Quinze sites de banlieue décrits trop vaguement ne sont pas placés, et les zones ne sont pas calculées à Saint-Denis, à Viry-Châtillon ni sur l'A1. Environ 200 emplacements ont une position approximative (indiqué dans leur fiche). Les caméras privées, celles des transports et les radars ne sont pas affichés.</p>
+
+    <p class="fine">Fond de carte © OpenFreeMap, © OpenMapTiles, données © contributeurs OpenStreetMap (ODbL). Adresses : Géoplateforme IGN / Base Adresse Nationale. Bâtiments du calcul de champ de vision : contributeurs OpenStreetMap ; hauteurs, relief, ponts et rues : IGN, BD TOPO et LiDAR HD. Données PVPP : Licence Ouverte.</p>
+  </div>
+</section>
+
+<div id="toast" class="toast glass" role="status" hidden></div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="data/cameras.js?v=11"></script>
+<script src="data/fov.js?v=11"></script>
+<script src="js/fov.js?v=11"></script>
+<script src="js/app.js?v=11"></script>
+</body>
+</html>

@@ -1,0 +1,789 @@
+(() => {
+  'use strict';
+
+  const cams = window.CAMERAS || [];
+  // une autorisation temporaire dont la date de fin est passée n'est plus active
+  const today = new Date().toLocaleDateString('sv-SE');
+  cams.forEach(c => { if (c.c === 'tmp' && c.e < today) c.c = 'ret'; });
+  const totals = {};
+  cams.forEach(c => { totals[c.c] = (totals[c.c] || 0) + 1; });
+  const CATS = [
+    { id: 'vv', label: 'Vidéo-verbalisation', long: 'Vidéo-verbalisation · PVPP' },
+    { id: 'pvpp', label: 'Police', long: 'Préfecture de police · PVPP' },
+    { id: 'tmp', label: 'Temporaires', long: 'Caméra temporaire · Préfecture de police' },
+    { id: 'hp', label: 'Hors Paris', long: 'Hors de Paris · Préfecture de police' },
+    { id: 'ret', label: 'Retirées', long: 'Retirée ou autorisation finie' },
+  ].filter(c => totals[c.id]);
+  const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+  const ZONES = {
+    town: 'Voie publique', traffic: 'Circulation', building: 'Bâtiment', entrance: 'Entrée',
+    parking: 'Parking', bank: 'Banque', atm: 'Distributeur', street: 'Rue', shop: 'Commerce',
+    area: 'Zone', school: 'École', door: 'Porte', mall: 'Centre commercial', stairs: 'Escalier',
+    commercial: 'Commerce', lock: 'Écluse', 'station platform': 'Quai',
+  };
+  const TOWNS = { 91170: 'Viry-Châtillon', 92100: 'Boulogne-Billancourt', 93170: 'Bagnolet', 93200: 'Saint-Denis', 93: 'Seine-Saint-Denis (autoroute A1)' };
+  const TYPES = { fixed: 'Fixe', dome: 'Dôme', panning: 'Orientable' };
+  const STYLES = {
+    light: 'https://tiles.openfreemap.org/styles/positron',
+    dark: 'https://tiles.openfreemap.org/styles/dark',
+  };
+  const PARIS = [2.3488, 48.8566];
+  const BOUNDS = [[1.95, 48.62], [2.75, 49.08]];
+  const GEOCODER = 'https://data.geopf.fr/geocodage';
+
+  const $ = id => document.getElementById(id);
+  const fmt = n => n.toLocaleString('fr-FR');
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* navigation privée */ } },
+  };
+
+  const active = new Set(CATS.map(c => c.id));
+  let showOld = store.get('old2') === '1';
+  const shown = c => active.has(c.c) && (showOld || !c.u);
+
+  // ---------- Thème ----------
+  const root = document.documentElement;
+  let theme = store.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  root.dataset.theme = theme;
+  const css = name => getComputedStyle(root).getPropertyValue(name).trim();
+
+  // ---------- Carte ----------
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: STYLES[theme],
+    center: PARIS,
+    zoom: 11.6,
+    minZoom: 9.5,
+    maxZoom: 19,
+    maxBounds: BOUNDS,
+    attributionControl: false,
+    hash: true,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+  map.addControl(new maplibregl.ScaleControl({ maxWidth: 84, unit: 'metric' }), 'top-left');
+  const foldAttribution = () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  foldAttribution();
+  map.once('load', foldAttribution);
+
+  const geojson = () => ({
+    type: 'FeatureCollection',
+    features: cams.reduce((out, c, i) => {
+      if (shown(c)) {
+        out.push({ type: 'Feature', id: i, geometry: { type: 'Point', coordinates: [c.lo, c.la] }, properties: { i, c: c.c, u: c.u ? 1 : 0 } });
+      }
+      return out;
+    }, []),
+  });
+
+  let selected = -1;
+
+  function addLayers() {
+    if (map.getSource('cams')) return;
+    const dark = theme === 'dark';
+    const halo = dark ? '#0e0f11' : '#ffffff';
+    const colour = ['match', ['get', 'c'], ...CATS.flatMap(c => [c.id, css('--' + c.id)]), '#888'];
+
+    map.addSource('cams', { type: 'geojson', data: geojson(), cluster: true, clusterRadius: 42, clusterMaxZoom: 12 });
+    map.addSource('sel', { type: 'geojson', data: selFeature() });
+    const empty = { type: 'FeatureCollection', features: [] };
+    map.addSource('fov', { type: 'geojson', data: empty });
+    map.addSource('sel-fov', { type: 'geojson', data: empty });
+    map.addSource('me-acc', { type: 'geojson', data: accFeature() });
+    fovKey = '';
+
+    map.addLayer({ id: 'me-acc', type: 'fill', source: 'me-acc', paint: { 'fill-color': '#2f6bff', 'fill-opacity': 0.12 } });
+    const zoneOp = (near, far) => ['match', ['get', 'z'], 'id', near, far];
+    // Extrusions de hauteur nulle : l'opacité s'applique à la couche entière, donc les champs
+    // qui se recouvrent forment une seule teinte unie (rue couverte / rue non couverte).
+    const cover = (id, z, op) => map.addLayer({
+      id, type: 'fill-extrusion', source: 'fov', minzoom: FOV_ZOOM, filter: ['==', ['get', 'z'], z],
+      paint: { 'fill-extrusion-color': css('--vv'), 'fill-extrusion-height': 0, 'fill-extrusion-base': 0, 'fill-extrusion-vertical-gradient': false, 'fill-extrusion-opacity': op },
+    });
+    cover('fov-det', 'det', dark ? 0.22 : 0.17);
+    cover('fov-id', 'id', dark ? 0.26 : 0.2);
+    map.addLayer({ id: 'sel-fov-fill', type: 'fill', source: 'sel-fov', paint: { 'fill-color': colour, 'fill-opacity': zoneOp(0.34, 0.16) } });
+    map.addLayer({ id: 'sel-fov-line', type: 'line', source: 'sel-fov', paint: { 'line-color': colour, 'line-width': ['match', ['get', 'z'], 'id', 1, 2], 'line-dasharray': [2, 1.5] } });
+
+    map.addLayer({
+      id: 'cluster-halo', type: 'circle', source: 'cams', filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': dark ? '#f3f3f1' : '#111214',
+        'circle-opacity': 0.12,
+        'circle-radius': ['step', ['get', 'point_count'], 21, 25, 26, 100, 32, 500, 40],
+      },
+    });
+    map.addLayer({
+      id: 'clusters', type: 'circle', source: 'cams', filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': dark ? '#f3f3f1' : '#111214',
+        'circle-radius': ['step', ['get', 'point_count'], 15, 25, 19, 100, 24, 500, 31],
+      },
+    });
+    map.addLayer({
+      id: 'cluster-count', type: 'symbol', source: 'cams', filter: ['has', 'point_count'],
+      layout: {
+        'text-field': ['get', 'point_count_abbreviated'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['step', ['get', 'point_count'], 12, 100, 13, 500, 14],
+        'text-allow-overlap': true,
+      },
+      paint: { 'text-color': dark ? '#111214' : '#ffffff' },
+    });
+    map.addLayer({
+      id: 'points', type: 'circle', source: 'cams', filter: ['!', ['has', 'point_count']],
+      layout: { 'circle-sort-key': ['match', ['get', 'c'], 'vv', 6, 'pvpp', 5, 'tmp', 7, 'hp', 4, 1] },
+      paint: {
+        'circle-color': colour,
+        'circle-opacity': ['case', ['==', ['get', 'u'], 1], 0.4, 1],
+        'circle-stroke-opacity': ['case', ['==', ['get', 'u'], 1], 0.55, 1],
+        'circle-radius': ['interpolate', ['linear'], ["zoom"], 12, 3.2, 15, 5.5, 18, 9],
+        'circle-stroke-color': halo,
+        'circle-stroke-width': ['interpolate', ['linear'], ["zoom"], 12, 0.8, 16, 2],
+      },
+    });
+    map.addLayer({
+      id: 'sel-ring', type: 'circle', source: 'sel',
+      paint: {
+        'circle-color': colour, 'circle-opacity': 0.22,
+        'circle-radius': 22,
+      },
+    });
+    map.addLayer({
+      id: 'sel-dot', type: 'circle', source: 'sel',
+      paint: { 'circle-color': colour, 'circle-radius': 9, 'circle-stroke-color': halo, 'circle-stroke-width': 3 },
+    });
+  }
+
+  function selFeature() {
+    const c = cams[selected];
+    return {
+      type: 'FeatureCollection',
+      features: c ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lo, c.la] }, properties: { c: c.c } }] : [],
+    };
+  }
+
+  // Bâtiments du fond de carte trop discrets : on doit voir quel mur arrête la vue.
+  function showWalls() {
+    const dark = theme === 'dark';
+    map.getStyle().layers.filter(l => l['source-layer'] === 'building' && l.type === 'fill').forEach(l => {
+      const by = (far, near) => ['interpolate', ['linear'], ['zoom'], 14, far, 16, near];
+      map.setPaintProperty(l.id, 'fill-color', dark ? by('#121315', '#2a2c31') : by('#e9e9e6', '#d3d3ce'));
+      map.setPaintProperty(l.id, 'fill-outline-color', dark ? by('#1b1c1f', '#5c606a') : by('#dededa', '#a3a39c'));
+    });
+  }
+
+  map.on('style.load', () => { showWalls(); addLayers(); updateFov(); });
+  map.on('load', updateCounter);
+  map.on('moveend', updateCounter);
+  map.on('load', () => updateFov());
+
+  map.on('click', e => {
+    $('q').blur();
+    hideResults();
+    const pad = 12;
+    const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+    if (!map.getLayer('points')) return;
+    const hits = map.queryRenderedFeatures(box, { layers: ['points', 'clusters'] });
+    if (!hits.length) { closeSheets(); return; }
+
+    // le plus proche du doigt
+    let best = hits[0], bestD = Infinity;
+    for (const f of hits) {
+      const p = map.project(f.geometry.coordinates);
+      const d = (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2;
+      if (d < bestD) { bestD = d; best = f; }
+    }
+    if (best.properties.cluster) {
+      map.getSource('cams').getClusterExpansionZoom(best.properties.cluster_id).then(z => {
+        map.easeTo({ center: best.geometry.coordinates, zoom: Math.min(z + 0.4, 18), duration: 450 });
+      });
+    } else {
+      select(best.properties.i);
+    }
+  });
+
+  // ---------- Compteur ----------
+  function updateCounter() {
+    const b = map.getBounds();
+    const w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
+    let inView = 0, total = 0;
+    for (const c of cams) {
+      if (!shown(c)) continue;
+      total++;
+      if (c.lo >= w && c.lo <= e && c.la >= s && c.la <= n) inView++;
+    }
+    $('counter').innerHTML = inView === total
+      ? `<b>${fmt(total)}</b> sites`
+      : `<b>${fmt(inView)}</b> à l'écran · ${fmt(total)}`;
+  }
+
+  // ---------- Filtres ----------
+  const chips = $('chips');
+  CATS.forEach(cat => {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.type = 'button';
+    b.style.setProperty('--c', `var(--${cat.id})`);
+    b.setAttribute('aria-pressed', 'true');
+    b.dataset.cat = cat.id;
+    b.innerHTML = `<i></i><span>${cat.label}</span><small></small>`;
+    b.addEventListener('click', () => {
+      const on = !active.has(cat.id);
+      on ? active.add(cat.id) : active.delete(cat.id);
+      b.setAttribute('aria-pressed', String(on));
+      const src = map.getSource('cams');
+      if (src) src.setData(geojson());
+      updateFov();
+      updateHud();
+      if (selected >= 0 && !shown(cams[selected])) closeSheets();
+      updateCounter();
+    });
+    chips.appendChild(b);
+  });
+
+  // les compteurs des pastilles ne comptent que les caméras réellement affichables
+  const chipCounts = () => chips.querySelectorAll('.chip[data-cat]').forEach(b => {
+    b.querySelector('small').textContent =
+      fmt(cams.filter(c => c.c === b.dataset.cat && (showOld || !c.u)).length);
+  });
+  chipCounts();
+
+  const nOld = cams.filter(c => c.u).length;
+  if (nOld) {
+    const b = document.createElement('button');
+    b.className = 'chip old';
+    b.type = 'button';
+    b.style.setProperty('--c', 'var(--muted)');
+    b.setAttribute('aria-pressed', String(showOld));
+    b.innerHTML = `<i></i><span>À confirmer</span><small>${fmt(nOld)}</small>`;
+    b.addEventListener('click', () => {
+      showOld = !showOld;
+      store.set('old2', showOld ? '1' : '0');
+      b.setAttribute('aria-pressed', String(showOld));
+      chipCounts();
+      map.getSource('cams')?.setData(geojson());
+      if (selected >= 0 && !shown(cams[selected])) closeSheets();
+      updateFov();
+      updateHud();
+      updateCounter();
+    });
+    chips.appendChild(b);
+  }
+
+  // ---------- Fiche caméra ----------
+  const sheet = $('sheet'), info = $('info'), scrim = $('scrim');
+  let reverseToken = 0;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function select(i) {
+    setFollow(false);
+    selected = i;
+    const c = cams[i];
+    const cat = CAT[c.c];
+    map.getSource('sel')?.setData(selFeature());
+    updateFov();
+
+    const body = $('sheet-body');
+    body.textContent = '';
+
+    const badge = el('span', 'badge');
+    badge.style.setProperty('--c', `var(--${c.c})`);
+    badge.append(el('i'), document.createTextNode(cat.long));
+    body.append(badge);
+
+    const title = el('h2', '', c.n || c.k || 'Caméra de surveillance');
+    const sub = el('p', 'sub', c.cp ? `${c.cp} ${TOWNS[c.cp] || 'Paris'}` : '');
+    body.append(title, sub);
+
+    const facts = el('dl', 'facts');
+    const fact = (k, v, wide) => {
+      if (!v) return;
+      const d = el('div', wide ? 'wide' : '');
+      d.append(el('dt', '', k), el('dd', '', v));
+      facts.append(d);
+      return d.lastChild;
+    };
+    fact('Opérateur', c.o, true);
+    fact('Dispositif', c.n && c.k ? c.k : '', true);
+    fact('Type', TYPES[c.t] || c.t);
+    fact('Zone filmée', ZONES[c.z] || c.z);
+    fact('Limite', c.v ? `${c.v} km/h` : '');
+    fact('Sur place', c.nb > 1 ? `${c.nb} caméras à cet emplacement` : '', true);
+    fact('Fiabilité', c.u ? 'Relevé ancien, jamais revérifié : cette caméra a peut-être été retirée' : '', true);
+    fact('Dernier relevé', c.y);
+    fact('Mise en service', c.d);
+    if (c.e) fact(c.c === 'ret' ? 'Autorisée jusqu\'au' : 'Fin de l\'autorisation', c.e.split('-').reverse().join('/'));
+    fact(c.e ? 'N° arrêté' : 'N° du site', c.id);
+    fact('Usage', c.c === 'vv' ? 'Caméra du PVPP accessible aux agents de la Ville de Paris, qui s\'en servent pour la vidéo-verbalisation'
+      : c.pv ? 'Autorisée pour la vidéo-verbalisation'
+      : c.c === 'pvpp' ? 'Consultée par la police ; pas ouverte aux agents de la Ville de Paris dans l\'arrêté de 2023' : '', true);
+    fact('Position', c.ap ? 'Approximative' : '');
+    fact('Champ de vision estimé', c.nz ? 'Non calculé ici' : `${c.s === 'tp' ? 'Orientation inconnue, calculé à 360°' : 'Dôme orientable à 360°'} · identification ≈ ${R1} m · détection ≈ ${R2} m`, true);
+    fact('Surface visible', fovArea(i), true);
+    if (me) fact('Distance', `À ${fmtDist(metres(me, c))} de vous`, true).id = 'dist-dd';
+    fact('Coordonnées', `${c.la.toFixed(5)}, ${c.lo.toFixed(5)}`, facts.querySelectorAll('div:not(.wide)').length % 2 === 0);
+    body.append(facts);
+
+    const actions = el('div', 'actions');
+    const sv = el('a', 'btn primary', 'Voir la rue');
+    sv.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.la},${c.lo}`;
+    const go = el('a', 'btn', 'Itinéraire');
+    go.href = `https://www.google.com/maps/dir/?api=1&destination=${c.la},${c.lo}&travelmode=walking`;
+    for (const a of [sv, go]) { a.target = '_blank'; a.rel = 'noopener'; }
+    actions.append(sv, go);
+    body.append(actions);
+
+    const src = el('p', 'src', c.s === 'pp'
+      ? 'Source : Préfecture de police, carte officielle du plan de vidéoprotection (export du 15 novembre 2018, data.gouv.fr).' + (c.c === 'ret' ? ' Absente de la liste de juillet 2023, ou marquée abandonnée ou retirée.' : '')
+      : c.s === 'tp'
+        ? `Source : arrêté du préfet de police n° ${c.id}, Bulletin officiel de la Ville de Paris.`
+      : c.s === 'ar'
+        ? 'Source : arrêté du préfet de police n° 2023-0727 du 18 juillet 2023, Bulletin officiel de la Ville de Paris. Emplacement placé d\'après l\'adresse.'
+        : 'Source : arrêté du préfet de police, Bulletin officiel de la Ville de Paris du 1er février 2019. Emplacement placé d\'après l\'adresse.' + (c.c === 'ret' ? ' Absente de la liste de juillet 2023, ou marquée abandonnée ou retirée.' : ''));
+    body.append(src);
+
+    openSheet(sheet, false);
+    sheet.scrollTop = 0;
+
+    // centre la caméra dans la partie visible au-dessus de la fiche
+    const narrow = innerWidth < 720;
+    map.easeTo({
+      center: [c.lo, c.la],
+      zoom: Math.max(map.getZoom(), 15.5),
+      padding: narrow ? { bottom: Math.min(sheet.offsetHeight, innerHeight * 0.6), top: 120 } : { left: 440 },
+      duration: 500,
+    });
+
+    // adresse la plus proche (Base Adresse Nationale)
+    const token = ++reverseToken;
+    fetch(`${GEOCODER}/reverse?lon=${c.lo}&lat=${c.la}&limit=1`)
+      .then(r => r.ok ? r.json() : null)
+      .then(j => {
+        const p = j?.features?.[0]?.properties;
+        if (!p || token !== reverseToken) return;
+        const addr = [p.name, [p.postcode, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+        if (!c.n && !c.k) { title.textContent = p.name || title.textContent; sub.textContent = [p.postcode, p.city].filter(Boolean).join(' '); }
+        else sub.textContent = c.n ? `Près de ${addr}` : addr;
+      })
+      .catch(() => {});
+  }
+
+  function openSheet(s, modal) {
+    for (const o of [sheet, info]) if (o !== s) hide(o);
+    s.style.transform = '';
+    s.classList.add('open');
+    s.setAttribute('aria-hidden', 'false');
+    scrim.hidden = !modal;
+  }
+  function hide(s) {
+    s.classList.remove('open');
+    s.style.transform = '';
+    s.setAttribute('aria-hidden', 'true');
+  }
+  function closeSheets() {
+    hide(sheet); hide(info);
+    scrim.hidden = true;
+    if (selected >= 0) {
+      selected = -1;
+      updateFov();
+      map.getSource('sel')?.setData(selFeature());
+      map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 250 });
+    }
+  }
+  scrim.addEventListener('click', closeSheets);
+  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheets(); hideResults(); } });
+
+  // glisser vers le bas pour fermer
+  for (const s of [sheet, info]) {
+    let y0 = null, dy = 0;
+    s.addEventListener('touchstart', e => {
+      y0 = s.scrollTop <= 0 ? e.touches[0].clientY : null;
+      dy = 0;
+    }, { passive: true });
+    s.addEventListener('touchmove', e => {
+      if (y0 == null) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy > 0) { s.classList.add('dragging'); s.style.transform = `translateY(${dy}px)`; }
+    }, { passive: true });
+    s.addEventListener('touchend', () => {
+      s.classList.remove('dragging');
+      if (dy > 90) closeSheets(); else s.style.transform = '';
+      y0 = null;
+    });
+  }
+
+  // ---------- À propos ----------
+  $('info-total').innerHTML = `<b>${fmt((totals.vv || 0) + (totals.pvpp || 0))}</b> sites du plan de vidéoprotection de la Préfecture de police, dont <b>${fmt(totals.vv || 0)}</b> ouverts aux agents de la Ville de Paris pour la vidéo-verbalisation. Un site porte souvent plusieurs caméras : fin 2022, la Préfecture en comptait 4 055 sur 1 475 sites.`;
+  $('btn-info').addEventListener('click', () => { hideResults(); openSheet(info, true); info.scrollTop = 0; });
+
+  // ---------- Thème ----------
+  $('btn-theme').addEventListener('click', () => {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    store.set('theme', theme);
+    map.setStyle(STYLES[theme], { diff: false });
+  });
+
+  // ---------- Champ de vision ----------
+  // Les polygones de visibilité sont calculés hors ligne (tools/build_fov.py) à partir des
+  // façades de tous les bâtiments de Paris, puis chargés tels quels (data/fov.js).
+  const KY = 110574, RAD = Math.PI / 180;
+  const kx = lat => 111320 * Math.cos(lat * RAD);
+  const FOV_ZOOM = 11;
+  const FOV = window.FOV && window.FOV.v === 2 && window.FOV.n === cams.length ? window.FOV : null;
+  const R1 = FOV ? FOV.r1 : 50, R2 = FOV ? FOV.r2 : 150;
+  const fovCache = new Map();
+  function fovOf(i) {
+    let v = fovCache.get(i);
+    if (v || !FOV || cams[i].nz) return v || null;
+    const c = cams[i], g = FovGeom.decode(FOV.d[i]), KX = kx(c.la);
+    const ll = zone => zone.map(poly => poly.map(ring => {
+      const out = ring.map(p => [c.lo + p[0] / KX, c.la + p[1] / KY]);
+      out.push(out[0]);
+      return out;
+    }));
+    v = { det: ll(g.det), id: ll(g.id), area: g.area };
+    fovCache.set(i, v);
+    return v;
+  }
+
+  function fovArea(i) {
+    const v = fovOf(i);
+    if (!v) return '';
+    const pct = Math.round(v.area / (Math.PI * R2 * R2) * 100);
+    return `≈ ${fmt(Math.round(v.area / 10) * 10)} m², soit ${pct} % du disque de ${R2} m ; le reste est masqué par les bâtiments et les murs`;
+  }
+
+  const feats = (i, v) => ['det', 'id'].map(z => ({
+    type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: v[z] }, properties: { c: cams[i].c, z, i },
+  }));
+
+  let fovKey = '';
+  let fovOn = store.get('fov') !== '0';
+
+  function updateFov() {
+    const src = map.getSource('fov'), selSrc = map.getSource('sel-fov');
+    if (!src || !selSrc) return;
+    const key = (fovOn ? '1' : '0') + [...active].join(',') + (showOld ? 'o' : '');
+    if (key !== fovKey) {
+      fovKey = key;
+      const out = [];
+      // une caméra retirée ne couvre plus rien : sa zone n'apparaît que si on la sélectionne
+      if (fovOn) cams.forEach((c, i) => { const v = shown(c) && c.c !== 'ret' && fovOf(i); if (v) out.push(...feats(i, v)); });
+      src.setData({ type: 'FeatureCollection', features: out });
+    }
+    const sv = selected >= 0 ? fovOf(selected) : null;
+    selSrc.setData({ type: 'FeatureCollection', features: sv ? feats(selected, sv) : [] });
+    updateSeen();
+  }
+
+  // Caméras dont le champ estimé contient ma position
+  let seen = null;
+  function updateSeen() {
+    seen = null;
+    if (me && FOV) {
+      let best = Infinity;
+      seen = { n: 0, close: 0, first: -1 };
+      for (let i = 0; i < cams.length; i++) {
+        const c = cams[i];
+        if (!shown(c) || c.c === 'ret') continue;
+        const d = metres(me, c);
+        if (d > R2 + 45) continue;
+        const v = fovOf(i);
+        if (!v || !FovGeom.inZone(v.det, me.lo, me.la)) continue;
+        seen.n++;
+        if (FovGeom.inZone(v.id, me.lo, me.la)) seen.close++;
+        if (d < best) { best = d; seen.first = i; }
+      }
+    }
+    const el2 = $('hud-seen-v');
+    if (el2) {
+      el2.textContent = seen ? String(seen.n) : '—';
+      $('hud-seen').classList.toggle('alert', !!seen && seen.n > 0);
+    }
+  }
+
+  const btnFov = $('btn-fov');
+  btnFov.setAttribute('aria-pressed', String(fovOn));
+  btnFov.addEventListener('click', () => {
+    fovOn = !fovOn;
+    store.set('fov', fovOn ? '1' : '0');
+    btnFov.setAttribute('aria-pressed', String(fovOn));
+    updateFov();
+    if (fovOn && map.getZoom() < FOV_ZOOM) toast('Zoomez pour voir les zones couvertes.');
+  });
+
+  // ---------- Position, suivi, distances ----------
+  const metres = (a, b) => Math.hypot((a.lo - b.lo) * kx(a.la), (a.la - b.la) * KY);
+  const fmtDist = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString('fr-FR', { minimumFractionDigits: m < 10000 ? 2 : 1, maximumFractionDigits: m < 10000 ? 2 : 1 })} km`;
+
+  // ?demo : marche simulée, pour tester sans GPS
+  function demoGeo() {
+    if (!new URLSearchParams(location.search).has('demo')) return null;
+    // le long de la rue de Rivoli, de la rue du Pont Louis-Philippe à la rue de Castiglione
+    const path = [[2.356689, 48.856203], [2.353876, 48.856859], [2.349639, 48.857956], [2.348149, 48.858633],
+      [2.344735, 48.859651], [2.338977, 48.861557], [2.333677, 48.863156], [2.330023, 48.86433], [2.327327, 48.865206]];
+    return {
+      watchPosition(ok) {
+        let seg = 0, t = 0;
+        const tick = () => {
+          const a = path[seg], b = path[seg + 1];
+          const len = metres({ lo: a[0], la: a[1] }, { lo: b[0], la: b[1] });
+          ok({ coords: {
+            longitude: a[0] + (b[0] - a[0]) * t, latitude: a[1] + (b[1] - a[1]) * t, accuracy: 14, speed: 8,
+            heading: (Math.atan2((b[0] - a[0]) * kx(a[1]), (b[1] - a[1]) * KY) * 180 / Math.PI + 360) % 360,
+          } });
+          t += 8 / len;
+          if (t >= 1) { t = 0; seg = (seg + 1) % (path.length - 1); }
+        };
+        tick();
+        return setInterval(tick, 1000);
+      },
+      clearWatch(id) { clearInterval(id); },
+    };
+  }
+
+  const geo = demoGeo() || navigator.geolocation;
+  const btnLocate = $('btn-locate');
+  let me = null, meMarker = null, watchId = null, following = false, firstFix = true;
+  let trip = 0, tripFrom = null, nearest = -1, compass = null;
+
+  function accFeature() {
+    if (!me || !(me.acc > 8)) return { type: 'FeatureCollection', features: [] };
+    const ring = [], KX = kx(me.la);
+    for (let k = 0; k <= 48; k++) {
+      const a = k / 48 * 2 * Math.PI;
+      ring.push([me.lo + Math.sin(a) * me.acc / KX, me.la + Math.cos(a) * me.acc / KY]);
+    }
+    return { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} }] };
+  }
+
+  function setFollow(v) {
+    following = v;
+    btnLocate.classList.toggle('on', v);
+    btnLocate.setAttribute('aria-pressed', String(v));
+    btnLocate.setAttribute('aria-label', v ? 'Ne plus suivre ma position' : 'Suivre ma position');
+  }
+
+  function drawHeading() {
+    if (!meMarker) return;
+    const h = me && me.heading != null ? me.heading : compass;
+    const node = meMarker.getElement();
+    node.classList.toggle('has-heading', h != null);
+    if (h != null) node.style.setProperty('--h', `${h}deg`);
+  }
+
+  function updateHud() {
+    if (!me) return;
+    let best = Infinity;
+    nearest = -1;
+    for (let i = 0; i < cams.length; i++) {
+      const c = cams[i];
+      if (!shown(c)) continue;
+      const d = metres(me, c);
+      if (d < best) { best = d; nearest = i; }
+    }
+    $('hud').hidden = false;
+    $('hud-near-v').textContent = nearest >= 0 ? fmtDist(best) : '—';
+    $('hud-dot').style.setProperty('--c', nearest >= 0 ? `var(--${cams[nearest].c})` : 'var(--muted)');
+    $('hud-trip-v').textContent = fmtDist(trip);
+    const dd = $('dist-dd');
+    if (dd && selected >= 0) dd.textContent = `À ${fmtDist(metres(me, cams[selected]))} de vous`;
+    updateSeen();
+  }
+
+  function onPosition(pos) {
+    const k = pos.coords;
+    const moving = k.speed != null && k.speed > 0.6 && k.heading != null && !Number.isNaN(k.heading);
+    me = { lo: k.longitude, la: k.latitude, acc: k.accuracy, heading: moving ? k.heading : null };
+    btnLocate.classList.remove('busy');
+
+    if (!meMarker) {
+      const node = el('div', 'me');
+      node.append(el('span', 'me-cone'), el('span', 'me-dot'));
+      meMarker = new maplibregl.Marker({ element: node }).setLngLat([me.lo, me.la]).addTo(map);
+    } else meMarker.setLngLat([me.lo, me.la]);
+    drawHeading();
+    map.getSource('me-acc')?.setData(accFeature());
+
+    // kilométrage : on ignore les sauts du GPS et le bruit à l'arrêt
+    if (!tripFrom) tripFrom = me;
+    else {
+      const d = metres(tripFrom, me);
+      if (k.accuracy <= 40 && d >= Math.max(4, k.accuracy * 0.3) && d < 400) { trip += d; tripFrom = me; }
+      else if (d >= 400) tripFrom = me;
+    }
+
+    if (firstFix) {
+      firstFix = false;
+      const inside = me.lo > BOUNDS[0][0] && me.lo < BOUNDS[1][0] && me.la > BOUNDS[0][1] && me.la < BOUNDS[1][1];
+      if (inside) {
+        setFollow(true);
+        map.easeTo({ center: [me.lo, me.la], zoom: Math.max(map.getZoom(), 16), duration: 900 });
+      } else toast('Vous êtes en dehors de Paris : la carte reste centrée sur la ville.');
+    } else if (following) {
+      map.easeTo({ center: [me.lo, me.la], duration: 700, easing: t => t });
+    }
+    updateHud();
+  }
+
+  function onPositionError(err) {
+    btnLocate.classList.remove('busy');
+    if (err.code === 1) {
+      if (watchId != null) geo.clearWatch(watchId);
+      watchId = null;
+      setFollow(false);
+      toast('Localisation refusée. Autorisez-la dans les réglages du navigateur pour ce site.');
+    } else if (!me) toast('Position introuvable pour le moment.');
+  }
+
+  function startWatch() {
+    if (!geo) return toast('La géolocalisation n\'est pas disponible sur cet appareil.');
+    if (watchId != null) return;
+    btnLocate.classList.add('busy');
+    firstFix = true;
+    watchId = geo.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  }
+
+  function startCompass() {
+    if (compass !== null || typeof DeviceOrientationEvent === 'undefined') return;
+    const listen = () => {
+      compass = undefined;
+      const on = e => {
+        const h = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+        if (h == null) return;
+        compass = h;
+        drawHeading();
+      };
+      addEventListener('deviceorientationabsolute', on);
+      addEventListener('deviceorientation', on);
+    };
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') listen(); }).catch(() => {});
+    } else listen();
+  }
+
+  btnLocate.addEventListener('click', () => {
+    startCompass();
+    if (watchId == null) return startWatch();
+    if (!me) return;
+    setFollow(!following);
+    if (following) {
+      closeSheets();
+      map.easeTo({ center: [me.lo, me.la], zoom: Math.max(map.getZoom(), 16), duration: 600 });
+    }
+  });
+  map.on('dragstart', e => { if (e.originalEvent && following) setFollow(false); });
+
+  $('hud-near').addEventListener('click', () => { if (nearest >= 0) select(nearest); });
+  $('hud-seen').addEventListener('click', () => {
+    if (seen && seen.first >= 0) select(seen.first);
+    else toast(seen ? 'Aucune caméra recensée ne couvre votre position.' : 'Recentrez la carte sur vous pour calculer les caméras qui vous voient.');
+  });
+  $('hud-trip').addEventListener('click', () => {
+    if (trip < 1) return;
+    trip = 0; tripFrom = me;
+    updateHud();
+    toast('Compteur de distance remis à zéro.');
+  });
+
+  // demande la position dès l'ouverture (Safari affiche alors sa fenêtre d'autorisation)
+  setTimeout(startWatch, 0);
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 3600);
+  }
+
+  // ---------- Recherche ----------
+  const q = $('q'), results = $('results'), clear = $('clear');
+  const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const named = cams.map((c, i) => c.n ? { i, f: fold(c.n) } : null).filter(Boolean);
+  let searchTimer, searchToken = 0;
+
+  const ICON_PIN = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.4"/></svg>';
+  const ICON_CAM = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" class="fill"/></svg>';
+
+  function hideResults() { results.hidden = true; results.textContent = ''; }
+
+  function row(icon, main, sub, onPick, colour) {
+    const li = el('li');
+    const b = el('button');
+    b.type = 'button';
+    b.innerHTML = icon;
+    if (colour) b.firstElementChild.style.color = `var(--${colour})`;
+    const t = el('span');
+    t.append(el('span', 'r-main', main), el('span', 'r-sub', sub));
+    b.append(t);
+    b.addEventListener('click', () => { hideResults(); q.blur(); onPick(); });
+    li.append(b);
+    return li;
+  }
+
+  function search() {
+    const text = q.value.trim();
+    clear.hidden = !q.value;
+    if (text.length < 3) return hideResults();
+    const token = ++searchToken;
+
+    const words = fold(text).split(/\s+/).filter(Boolean);
+    const camRows = named.filter(n => words.every(w => n.f.includes(w))).slice(0, 4).map(n => {
+      const c = cams[n.i];
+      return row(ICON_CAM, c.n, `Caméra · ${CAT[c.c].label}`, () => select(n.i), c.c);
+    });
+
+    const render = addrRows => {
+      if (token !== searchToken) return;
+      results.textContent = '';
+      const rows = [...addrRows, ...camRows];
+      if (!rows.length) {
+        const li = el('li');
+        const d = el('button');
+        d.disabled = true;
+        d.append(el('span', 'r-sub', 'Aucun résultat à Paris'));
+        li.append(d);
+        rows.push(li);
+      }
+      results.append(...rows);
+      results.hidden = false;
+    };
+
+    fetch(`${GEOCODER}/search?q=${encodeURIComponent(text)}&limit=6&lat=${PARIS[1]}&lon=${PARIS[0]}`)
+      .then(r => r.ok ? r.json() : { features: [] })
+      .then(j => render((j.features || [])
+        .filter(f => String(f.properties.citycode || '').startsWith('751') || String(f.properties.postcode || '').startsWith('75'))
+        .slice(0, 4)
+        .map(f => {
+          const p = f.properties;
+          return row(ICON_PIN, p.name || p.label, [p.postcode, p.city].filter(Boolean).join(' '), () => {
+            q.value = p.name || p.label;
+            closeSheets();
+            map.flyTo({ center: f.geometry.coordinates, zoom: p.type === 'municipality' ? 13.5 : 16.5, duration: 900 });
+          });
+        })))
+      .catch(() => render([]));
+  }
+
+  q.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 220); });
+  q.addEventListener('focus', () => { if (q.value.trim().length >= 3) search(); });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); results.querySelector('button:not([disabled])')?.click(); }
+  });
+  clear.addEventListener('click', () => { q.value = ''; clear.hidden = true; hideResults(); q.focus(); });
+})();
