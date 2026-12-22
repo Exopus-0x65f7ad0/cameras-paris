@@ -43,6 +43,8 @@ def get(url, params, timeout=120):
 def tiles(cams):
     out = set()
     for c in cams:
+        if c.get("nz"):              # pas de zone à calculer
+            continue
         a, b = MARGIN / (111320 * math.cos(math.radians(c["la"]))), MARGIN / 110574
         for lo in (c["lo"] - a, c["lo"] + a):
             for la in (c["la"] - b, c["la"] + b):

@@ -28,6 +28,10 @@ if (process.argv[2]) {
     const n = window.CAMERAS.length;
     check('une zone par caméra', F.n === n && F.d.length === n, `${F.n} annoncées, ${F.d.length} zones, ${n} caméras`);
   }
+  if (process.argv[3]) {
+    const bad = window.CAMERAS.filter((c, i) => !!c.nz === F.d[i][2] > 0).length;
+    check('zone vide seulement pour les caméras marquées sans zone', bad === 0, String(bad));
+  }
   if (process.argv[4]) {
     load(process.argv[4]);
     const added = window.CAMERAS_NEW.filter(c => !c.z);

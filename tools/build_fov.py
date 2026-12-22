@@ -866,7 +866,8 @@ def _job(a):
 
 def main():
     cams_path, bld_path, out_path = sys.argv[1:4]
-    cams = load_cameras(cams_path)
+    everyone = load_cameras(cams_path)
+    cams = [c for c in everyone if not c.get("nz")]     # nz : hors du terrain téléchargé, ou caméra non fixe
     data = Data(bld_path, *sys.argv[4:7])
     print("murs de bâtiments:", len(data.segs), "| bâtiments:", len(np.unique(data.bid)))
     rows, moved, areas, raws, stars, decks = [], [], [], [], [], 0
@@ -895,6 +896,9 @@ def main():
           "| sur dalle:", decks)
     print("aire visible (m²) médiane:", int(np.median(areas)), "| min:", int(areas.min()), "| max:", int(areas.max()))
     print("points par caméra, médiane:", int(np.median(npts)), "| total:", sum(npts))
+    done = iter(rows)
+    rows = [[0, 0, 0, [], []] if c.get("nz") else next(done) for c in everyone]      # même ordre que cameras.js
+    print("sans zone (nz):", len(everyone) - len(cams))
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("window.FOV=" + json.dumps({"v": 2, "r1": R1, "r2": R2, "h": H_CAM, "n": len(rows), "d": rows}, separators=(",", ":")) + ";\n")
 
