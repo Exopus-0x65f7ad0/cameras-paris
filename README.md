@@ -32,3 +32,7 @@ Les scripts de calcul et leurs tests sont dans `tools/`.
 2. **Terrain :** `fetch_buildings.py`, `fetch_walls.py`, `fetch_heights.py`, puis `fetch_relief.py`, qui a besoin de la liste finale des caméras.
 3. **Champs de vision :** `build_fov.py`. À relancer dès que `data/cameras.js` change, car les deux fichiers suivent le même ordre.
 4. **Tests :** `node tools/test_fov.js data/fov.js` et `python -I tools/test_fov.py`.
+
+## Licence
+
+Le code est sous licence [MIT](LICENSE). Elle ne couvre ni les données (`data/`), qui gardent la licence de leur source, ni MapLibre GL JS (`vendor/`), sous licence BSD à 3 clauses.
