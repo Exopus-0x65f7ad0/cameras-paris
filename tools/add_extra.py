@@ -10,7 +10,6 @@ import sys
 import urllib.parse
 import urllib.request
 
-PP = "Préfecture de police de Paris"
 # Arrêtés du préfet de police publiés au Bulletin officiel de la Ville de Paris : (arrêté, adresse, cp, fin, nombre, verbalisation)
 TMP = [
     ("2026-1842", "6 place Possoz", "75016", "2027-12-17", 1, 0),
@@ -56,11 +55,11 @@ def main():
     print("retirées:", [(c["id"], c["n"]) for c in extra])
     for num, adr, cp, end, nb, pv in TMP:
         la, lo, ap = ban(adr, cp)
-        extra.append({"la": round(la, 6), "lo": round(lo, 6), "c": "tmp", "e": end, "n": adr, "id": num, "cp": cp, "d": "", "o": PP, "s": "tp",
+        extra.append({"la": round(la, 6), "lo": round(lo, 6), "c": "tmp", "e": end, "n": adr, "id": num, "cp": cp, "d": "", "s": "tp",
                       **({"nb": nb} if nb > 1 else {}), **({"pv": 1} if pv else {}), **({"ap": 1} if ap else {})})
         print("  ", num, adr, round(la, 5), round(lo, 5), "approximatif" if ap else "")
     for h in hp:
-        extra.append({**h, "c": "hp", "d": "", "o": PP, "s": "ar", "ap": 1})
+        extra.append({**h, "c": "hp", "d": "", "s": "ar", "ap": 1})
     for p, L in ((sys.argv[4], base + extra), (sys.argv[5], [c for c in extra if not c.get("nz")])):
         open(p, "w", encoding="utf-8").write("window.CAMERAS=" + json.dumps(L, ensure_ascii=False, separators=(",", ":")) + ";\n")
     print("total:", len(base) + len(extra), "| ajoutées:", len(extra), "| sans zone:", sum(bool(c.get("nz")) for c in extra))

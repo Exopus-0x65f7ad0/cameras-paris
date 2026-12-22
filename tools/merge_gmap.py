@@ -51,7 +51,7 @@ def main():
             continue
         cp = field("ARRONDISSE")
         new = {"la": round(lat, 6), "lo": round(lon, 6), "c": "pvpp", "n": field("LOCALISATI") or "Caméra",
-               "id": num, "cp": cp, "d": field("MISE_EN_SE"), "o": "Préfecture de police de Paris", "s": "gm"}
+               "id": num, "cp": cp, "d": field("MISE_EN_SE"), "s": "gm"}
         cams.append(new)
         if num:
             by_id[num] = new

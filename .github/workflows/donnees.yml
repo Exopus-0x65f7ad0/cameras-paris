@@ -36,6 +36,19 @@ jobs:
       - id: zones
         continue-on-error: true
         run: python -I tools/fov_new.py
+      - name: Contrôler les données
+        run: node tools/test_fov.js data/fov.js data/cameras.js data/nouvelles.js
+      # avant l'enregistrement : un arrêté n'est noté comme traité que si le signalement est bien parti
+      - name: Signaler ce qui est à vérifier
+        id: signaler
+        if: hashFiles('a_verifier.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Caméras à vérifier" --body-file a_verifier.md
+      - name: Remettre les caméras de la veille si le signalement a échoué
+        if: steps.signaler.outcome == 'failure'
+        run: git checkout -- data/arretes.json data/nouvelles.js data/sources.json
       - name: Enregistrer s'il y a du nouveau
         run: |
           # GitHub coupe les tâches quotidiennes d'un dépôt sans activité depuis 60 jours : une trace par semaine suffit
@@ -46,13 +59,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Mise à jour automatique des données"
           git push
-      - name: Signaler les arrêtés à vérifier
-        if: hashFiles('a_verifier.md') != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh issue create --title "Arrêtés de vidéoprotection à vérifier" --body-file a_verifier.md
       - name: Prévenir si une source est en panne
-        if: steps.radars.outcome == 'failure' || steps.troncons.outcome == 'failure' || steps.cameras.outcome == 'failure' || steps.zones.outcome == 'failure'
+        if: steps.radars.outcome == 'failure' || steps.troncons.outcome == 'failure' || steps.cameras.outcome == 'failure' || steps.zones.outcome == 'failure' || steps.signaler.outcome == 'failure'
         run: |
-          echo "radars : ${{ steps.radars.outcome }}, tronçons : ${{ steps.troncons.outcome }}, caméras : ${{ steps.cameras.outcome }}, zones : ${{ steps.zones.outcome }}"
+          echo "radars : ${{ steps.radars.outcome }}, tronçons : ${{ steps.troncons.outcome }}, caméras : ${{ steps.cameras.outcome }}, zones : ${{ steps.zones.outcome }}, signalement : ${{ steps.signaler.outcome }}"
           exit 1

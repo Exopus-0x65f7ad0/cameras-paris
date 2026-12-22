@@ -168,7 +168,7 @@ def main():
             continue
         how[mode] += 1
         add.append({"la": round(p[0], 6), "lo": round(p[1], 6), "c": "vv" if s["a2"] else "pvpp", "ap": 1, "n": n, "id": s["id"],
-                    "cp": s["cp"], "d": "", "o": "Préfecture de police de Paris", "s": "ar", "y23": 1, "_m": mode})
+                    "cp": s["cp"], "d": "", "s": "ar", "y23": 1, "_m": mode})
     print("nouveaux sites: %d | placés:" % len(new), how, "| non placés:", miss)
     print("placés à l'adresse seulement:", [(a["id"], a["n"], a["la"], a["lo"]) for a in add if a["_m"] == "adresse"])
     for a in add:

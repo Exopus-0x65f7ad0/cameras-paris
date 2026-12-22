@@ -35,7 +35,7 @@ jobs:
         run: python -I tools/build_fov.py data/cameras.js "$RUNNER_TEMP/t/buildings.json" "$RUNNER_TEMP/fov.js" "$RUNNER_TEMP/t/walls.json" "$RUNNER_TEMP/t/heights.json" "$RUNNER_TEMP/t/relief"
       - name: Contrôler avant de remplacer
         run: |
-          node tools/test_fov.js "$RUNNER_TEMP/fov.js"
+          node tools/test_fov.js "$RUNNER_TEMP/fov.js" data/cameras.js data/nouvelles.js
           python -I tools/compare_fov.py data/fov.js "$RUNNER_TEMP/fov.js"
       - name: Enregistrer
         run: |

@@ -17,4 +17,5 @@ services:
         value: public, max-age=31536000, immutable
       - path: /data/*
         name: Cache-Control
-        value: public, max-age=86400
+        # données refaites chaque jour : le navigateur redemande si elles ont changé
+        value: public, max-age=0, must-revalidate

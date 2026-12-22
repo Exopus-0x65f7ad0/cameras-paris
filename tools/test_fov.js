@@ -1,4 +1,5 @@
-// node tools/test_fov.js [data/fov.js] : tests de js/fov.js (décodage des zones, point dans une zone)
+// node tools/test_fov.js [data/fov.js [data/cameras.js [data/nouvelles.js]]]
+// tests de js/fov.js (décodage des zones, point dans une zone), puis des données : une zone par caméra, dans le même ordre
 const G = require('../js/fov.js');
 let fails = 0;
 const check = (name, ok, detail = '') => { console.log(ok ? 'ok   ' : 'ECHEC', name, detail); if (!ok) fails++; };
@@ -21,6 +22,18 @@ if (process.argv[2]) {
   global.window = {};
   require(require('path').resolve(process.argv[2]));
   const F = window.FOV;
+  const load = p => require(require('path').resolve(p));
+  if (process.argv[3]) {
+    load(process.argv[3]);
+    const n = window.CAMERAS.length;
+    check('une zone par caméra', F.n === n && F.d.length === n, `${F.n} annoncées, ${F.d.length} zones, ${n} caméras`);
+  }
+  if (process.argv[4]) {
+    load(process.argv[4]);
+    const added = window.CAMERAS_NEW.filter(c => !c.z);
+    check('caméras ajoutées : une zone, ou marquées sans zone', added.every(c => c.f ? !c.nz : c.nz), `${added.length} ajoutées`);
+    F.d.push(...added.filter(c => c.f).map(c => c.f));      // contrôlées comme les autres
+  }
   let badArea = 0, badNear = 0, far = 0, tot = 0, maxPts = 0, multi = 0, holes = 0, empty = 0, none = 0;
   for (const r of F.d) {
     const z = G.decode(r);

@@ -3,7 +3,8 @@
 Usage : python -I tools/fov_new.py
 
 Même calcul que build_fov.py, mais avec les hauteurs et le relief des seuls environs de chaque caméra. Le résultat est
-rangé avec la caméra (f). En cas d'échec, la caméra reste affichée sans zone et le calcul est retenté le lendemain.
+rangé avec la caméra (f). En cas d'échec, la caméra reste affichée sans zone et le calcul est retenté le lendemain,
+trois fois au plus (champ try) ; ensuite elle est signalée dans a_verifier.md. Pour relancer : retirer try.
 """
 import json
 import os
@@ -14,6 +15,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 PATH = os.path.join(HERE, "..", "data", "nouvelles.js")
+REPORT = os.path.join(HERE, "..", "a_verifier.md")
+MAX_TRY = 3
 D_LA, D_LO = 0.0024, 0.0036            # environ 265 m autour de la caméra (portée : 150 m)
 
 
@@ -38,7 +41,7 @@ def compute(cam, buildings, walls):
 def main():
     s = open(PATH, encoding="utf-8").read()
     cams, failed = json.loads(s[s.index("["):s.rindex("]") + 1]), 0
-    todo = [c for c in cams if c.get("nz")]
+    todo = [c for c in cams if c.get("nz") and c.get("try", 0) < MAX_TRY]
     if not todo:
         return print("aucune nouvelle caméra à calculer")
     with tempfile.TemporaryDirectory() as tmp:
@@ -46,12 +49,17 @@ def main():
         script("fetch_osm.py", b, w, os.path.join(tmp, "idf.osm.pbf"))
         for c in todo:
             try:
-                c["f"] = compute({k: v for k, v in c.items() if k != "nz"}, b, w)
+                c["f"] = compute({k: v for k, v in c.items() if k not in ("nz", "try")}, b, w)
                 del c["nz"]
+                c.pop("try", None)
                 print("champ de vision calculé :", c["id"], c["n"], c["f"][2], "m²")
             except (subprocess.SubprocessError, OSError, ValueError, IndexError) as ex:
                 failed += 1
-                print("échec :", c["id"], ex)
+                c["try"] = c.get("try", 0) + 1
+                print("échec", c["try"], "sur", MAX_TRY, ":", c["id"], ex)
+                if c["try"] == MAX_TRY:
+                    with open(REPORT, "a", encoding="utf-8") as f:
+                        f.write(f"\nZone visible impossible à calculer après {MAX_TRY} essais : {c['id']}, {c['n']} ({c['cp']})\n")
     with open(PATH, "w", encoding="utf-8", newline="\n") as f:
         f.write("window.CAMERAS_NEW=" + json.dumps(cams, ensure_ascii=False, separators=(",", ":")) + ";\n")
     sys.exit(1 if failed else 0)

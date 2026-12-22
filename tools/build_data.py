@@ -76,7 +76,7 @@ for pm in re.findall(r"<Placemark>(.*?)</Placemark>", kml, re.S):
         name = a[2].strip()
     pvpp_nums.add(num.lstrip("0"))
     cams.append({"la": lat, "lo": lon, "c": "vv" if num.lstrip("0") in annexe2 else "pvpp", "n": name, "id": num, "cp": cp, "d": date,
-                 "o": "Préfecture de police de Paris", "s": "pp"})
+                 "s": "pp"})
 n_kml = len(cams)
 
 # ---------- 2. Compléments BO 2019 (annexe 1) ----------
@@ -162,7 +162,7 @@ for num, r in annexe.items():
     cams.append({"la": p[0], "lo": p[1], "c": "vv" if num in annexe2 else "pvpp", "ap": 1 if approx else "",
                  "n": r[2].strip(), "id": r[1].strip(), "cp": r[0],
                  "d": "" if date.lower().startswith("inconnu") else date,
-                 "o": "Préfecture de police de Paris", "s": "bo"})
+                 "s": "bo"})
 
 json.dump(cache, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False, indent=0, sort_keys=True)
 

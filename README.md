@@ -118,7 +118,7 @@ Puis ouvrir <http://localhost:8765>. Le site est statique : rien à compiler, au
 2. **Terrain** : `fetch_osm.py`, `fetch_heights.py`, puis `fetch_relief.py`.
 3. **Zones visibles** : `build_fov.py`, à relancer dès que `data/cameras.js` change, car les deux fichiers suivent le même ordre.
 4. **Radars** : `update_radars.py`, puis `build_troncons.py`.
-5. **Tests** : `node tools/test_fov.js data/fov.js` et `python -I tools/test_fov.py`.
+5. **Tests** : `node tools/test_fov.js data/fov.js data/cameras.js data/nouvelles.js` et `python -I tools/test_fov.py`.
 
 </details>
 

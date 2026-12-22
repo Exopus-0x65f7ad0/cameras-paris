@@ -20,6 +20,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: for f in js/*.js; do node --check "$f"; done
-      - run: node tools/test_fov.js data/fov.js
+      - run: node tools/test_fov.js data/fov.js data/cameras.js data/nouvelles.js
       - run: pip install --quiet -r tools/requirements.txt
       - run: python -I tools/test_fov.py

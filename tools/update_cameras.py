@@ -108,6 +108,38 @@ def rd(p, default):
     return json.loads(s[s.index("["):s.rindex("]") + 1])
 
 
+def renew(cams, known, num, cam, pos):
+    """Prolonge la caméra déjà connue à cet endroit. Renvoie False s'il n'y en a pas."""
+    def here(c):
+        return c.get("c") == "tmp" and c["cp"] == cam["cp"] and abs(c["la"] - pos[0]) < 5e-5 and abs(c["lo"] - pos[1]) < 5e-5
+    entry = next((c for c in cams if here(c)), None)                     # caméra ajoutée par ce script
+    if entry is None:
+        old = next((k for k, c in known.items() if here(c)), None)       # caméra de la base
+        if old is None:
+            return False
+        entry = next((c for c in cams if c.get("z") == old), None)       # déjà prolongée une fois
+        if entry is None:
+            entry = {"z": old}
+            cams.append(entry)
+    entry.update(id=num, e=cam["e"])
+    entry.pop("pv", None)
+    if cam["pv"]:
+        entry["pv"] = 1
+    return True
+
+
+def check_map(todo):
+    """Carte de la Préfecture (data.gouv.fr), figée depuis 2018 : si elle change un jour, il faudra la relire."""
+    path = os.path.join(DATA, "sources.json")
+    old = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+    res = json.loads(get("https://www.data.gouv.fr/api/1/datasets/" + PP_MAP + "/"))["resources"]
+    now = {r["title"]: r["last_modified"][:10] for r in res}
+    if old and now != old:
+        todo.append((None, "Carte des caméras de la Préfecture (data.gouv.fr)", "nouvelle version publiée"))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(now, f, ensure_ascii=False, indent=1)
+
+
 def main():
     known = {c["id"]: c for c in rd(os.path.join(DATA, "cameras.js"), [])}
     titles = listing()
@@ -138,14 +170,11 @@ def main():
             pos = cam and locate(cam["n"], cam["cp"])
             if cam and not pos:
                 why = "adresse introuvable au numéro près : " + cam["n"]
-            twin = pos and next((i for i, c in enumerate(known.values()) if c["c"] == "tmp" and c["cp"] == cam["cp"]
-                                 and abs(c["la"] - pos[0]) < 5e-5 and abs(c["lo"] - pos[1]) < 5e-5), None)
-            if pos and twin is not None:                # renouvellement : même caméra, nouvelle date de fin
-                cams.append({"z": list(known)[twin], "id": num, "e": cam["e"], **({"pv": 1} if cam["pv"] else {})})
+            if pos and renew(cams, known, num, cam, pos):
                 print("renouvelée :", num, cam)
             elif pos:
                 cams.append({"la": pos[0], "lo": pos[1], "c": "tmp", "e": cam["e"], "n": cam["n"], "id": num, "cp": cam["cp"], "d": "",
-                             "o": "Préfecture de police de Paris", "s": "tp", "nz": 1,
+                             "s": "tp", "nz": 1,
                              **({"nb": cam["nb"]} if cam["nb"] > 1 else {}), **({"pv": 1} if cam["pv"] else {})})
                 print("ajoutée :", num, cam)
             elif why.startswith("installation privée"):
@@ -155,15 +184,11 @@ def main():
         elif not re.search(r"composition de la commission|portant communication", title):
             todo.append((k, title, "pas un arrêté d'installation simple"))
         seen.add(k)
-    # carte de la Préfecture (data.gouv.fr) : figée depuis 2018 ; si elle bouge un jour, il faudra la relire
-    src_path = os.path.join(DATA, "sources.json")
-    old = json.load(open(src_path, encoding="utf-8")) if os.path.exists(src_path) else {}
-    res = json.loads(get("https://www.data.gouv.fr/api/1/datasets/" + PP_MAP + "/"))["resources"]
-    now = {r["title"]: r["last_modified"][:10] for r in res}
-    if old and now != old:
-        todo.append((None, "Carte des caméras de la Préfecture (data.gouv.fr)", "nouvelle version publiée"))
-    with open(src_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(now, f, ensure_ascii=False, indent=1)
+    try:
+        check_map(todo)
+        map_error = None
+    except (OSError, ValueError, KeyError, TypeError) as ex:     # signalé à la fin, sans perdre les arrêtés lus
+        map_error = ex
     if todo:
         with open(os.path.join(ROOT, "a_verifier.md"), "w", encoding="utf-8") as f:
             f.write("Ces arrêtés n'ont pas pu être ajoutés automatiquement :\n\n")
@@ -173,6 +198,8 @@ def main():
     with open(new_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("window.CAMERAS_NEW=" + json.dumps(cams, ensure_ascii=False, separators=(",", ":")) + ";\n")
     print(len(titles), "arrêtés suivis |", len(cams), "caméras ajoutées ou prolongées automatiquement |", len(todo), "à vérifier")
+    if map_error:
+        sys.exit(f"carte de la Préfecture : vérification impossible ({map_error!r}) ; les arrêtés sont bien enregistrés")
 
 
 if __name__ == "__main__":

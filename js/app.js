@@ -489,7 +489,7 @@
       facts.append(d);
       return d.lastChild;
     };
-    fact('Opérateur', c.o, true);
+    fact('Opérateur', c.o || 'Préfecture de police de Paris', true);
     fact('Dispositif', c.n && c.k ? c.k : '', true);
     fact('Type', TYPES[c.t] || c.t);
     fact('Zone filmée', ZONES[c.z] || c.z);
@@ -621,8 +621,8 @@
   // 2,2 Mo : chargés une fois la carte affichée
   const version = new URL(document.currentScript.src).search;
   let fovAsked = false;
-  function loadFov() {
-    if (fovAsked) return;
+  function loadFov(again) {
+    if (fovAsked && again !== 'again') return;
     fovAsked = true;
     const tag = document.createElement('script');
     tag.src = 'data/fov.js' + version;
@@ -635,7 +635,11 @@
       const dd = $('area-dd');
       if (dd && selected >= 0) dd.textContent = fovArea(selected);
     };
-    tag.onerror = () => { fovAsked = false; toast('Les champs de vision n\'ont pas pu être chargés.'); };
+    tag.onerror = () => {
+      tag.remove();
+      if (again !== 'again') setTimeout(loadFov, 3000, 'again');   // coupure passagère : un second essai avant de prévenir
+      else toast('Les champs de vision n\'ont pas pu être chargés.');
+    };
     document.head.append(tag);
   }
   map.once('load', loadFov);
@@ -832,7 +836,10 @@
       if (!inside) toast('Hors de Paris, seuls les radars sont recensés, pas les caméras.');
     } else if (following) {
       if (goalZoom != null && map.getZoom() > goalZoom - 0.05) goalZoom = null;
-      map.easeTo({ center: [me.lo, me.la], ...(goalZoom != null ? { zoom: goalZoom } : {}), padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 700, easing: t => t });
+      // zoom d'arrivée en cours : on le laisse finir, le relevé suivant recentrera
+      if (goalZoom == null || !map.isMoving()) {
+        map.easeTo({ center: [me.lo, me.la], ...(goalZoom != null ? { zoom: goalZoom } : {}), padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 700, easing: t => t });
+      }
     }
     updateHud();
   }

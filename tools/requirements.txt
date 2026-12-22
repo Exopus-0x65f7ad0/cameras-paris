@@ -1,5 +1,5 @@
 numpy
 shapely>=2
 contourpy
-pypdf==6.7.5
+pypdf==7.4.2
 osmium==4.4.0
