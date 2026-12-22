@@ -28,7 +28,6 @@
     dark: 'https://tiles.openfreemap.org/styles/dark',
   };
   const PARIS = [2.3488, 48.8566];
-  const BOUNDS = [[1.95, 48.62], [2.75, 49.08]];
   const GEOCODER = 'https://data.geopf.fr/geocodage';
 
   const $ = id => document.getElementById(id);
@@ -54,9 +53,8 @@
     style: STYLES[theme],
     center: PARIS,
     zoom: 11.6,
-    minZoom: 9.5,
+    minZoom: 3,
     maxZoom: 19,
-    maxBounds: BOUNDS,
     attributionControl: false,
     hash: true,
     dragRotate: false,
@@ -82,13 +80,56 @@
 
   let selected = -1;
 
+  // ---------- Radars (liste officielle, data/radars.json, rechargée chaque jour par GitHub) ----------
+  const RADAR = {
+    ETF: 'Radar fixe', ETD: 'Radar discriminant (voitures et poids lourds)', ETT: 'Radar tourelle', ETFR: 'Radar de feu rouge',
+    ETPN: 'Radar de passage à niveau', ETVM: 'Radar tronçon (vitesse moyenne)', ETU: 'Radar urbain',
+  };
+  let radars = [], sections = {}, radarDate = '', selRadar = -1;
+  let radarsOn = store.get('radars') !== '0';
+  // s : tronçon tracé, dont le logo se décale pour laisser voir le damier de fin
+  const radarGeo = () => ({
+    type: 'FeatureCollection',
+    features: radarsOn ? radars.map((x, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [x.lo, x.la] }, properties: { i, t: x.t, v: x.v || 0, s: x.t === 'ETVM' && x.i in sections } })) : [],
+  });
+  // tronçons dont les deux bouts sont connus : trajet, début et fin
+  const sectionGeo = () => {
+    const f = [];
+    if (radarsOn) radars.forEach((x, i) => {
+      const s = x.t === 'ETVM' && sections[x.i];
+      if (!s) return;
+      const xy = s.p.map(p => [p[1], p[0]]);
+      f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: xy }, properties: { i, z: 'line' } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: xy[0] }, properties: { i, z: 'debut' } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: xy[xy.length - 1] }, properties: { i, z: 'fin' } });
+    });
+    return { type: 'FeatureCollection', features: f };
+  };
+
+  // logos : dessins SVG convertis une fois en images, puis remis à chaque changement de thème
+  const logos = {};
+  function addLogos() {
+    if (!map.getSource('radars')) return;
+    for (const [k, img] of Object.entries(logos)) if (!map.hasImage(k)) map.addImage(k, img, { pixelRatio: 3 });
+  }
+  function loadLogo(name, svg) {
+    if (name in logos) return;
+    const img = new Image(96, 96);
+    img.onload = () => { logos[name] = img; addLogos(); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  RadarIcons.types.forEach(t => loadLogo('radar-' + t, RadarIcons.radar(t)));
+  Object.entries(RadarIcons.extra).forEach(([k, svg]) => loadLogo('radar-' + k, svg));
+
   function addLayers() {
     if (map.getSource('cams')) return;
     const dark = theme === 'dark';
     const halo = dark ? '#0e0f11' : '#ffffff';
-    const colour = ['match', ['get', 'c'], ...CATS.flatMap(c => [c.id, css('--' + c.id)]), '#888'];
+    const colour = ['match', ['get', 'c'], ...CATS.flatMap(c => [c.id, css('--' + c.id)]), 'radar', css('--radar'), '#888'];
 
     map.addSource('cams', { type: 'geojson', data: geojson(), cluster: true, clusterRadius: 42, clusterMaxZoom: 12 });
+    map.addSource('radars', { type: 'geojson', data: radarGeo(), cluster: true, clusterRadius: 38, clusterMaxZoom: 10 });
+    map.addSource('sections', { type: 'geojson', data: sectionGeo(), lineMetrics: true });
     map.addSource('sel', { type: 'geojson', data: selFeature() });
     const empty = { type: 'FeatureCollection', features: [] };
     map.addSource('fov', { type: 'geojson', data: empty });
@@ -109,6 +150,59 @@
     map.addLayer({ id: 'sel-fov-fill', type: 'fill', source: 'sel-fov', paint: { 'fill-color': colour, 'fill-opacity': zoneOp(0.34, 0.16) } });
     map.addLayer({ id: 'sel-fov-line', type: 'line', source: 'sel-fov', paint: { 'line-color': colour, 'line-width': ['match', ['get', 'z'], 'id', 1, 2], 'line-dasharray': [2, 1.5] } });
 
+    const isLine = ['==', ['get', 'z'], 'line'], wide = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 7, a, 12, b, 16, c];
+    map.addLayer({
+      id: 'section-casing', type: 'line', source: 'sections', filter: isLine, minzoom: 7,
+      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#f3f3f1' : '#ffffff', 'line-width': wide(3, 8, 14), 'line-offset': wide(1, 4, 7) },
+    });
+    map.addLayer({
+      id: 'section-line', type: 'line', source: 'sections', filter: isLine, minzoom: 7,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      // deux sens contrôlés : chaque trajet est décalé vers sa droite, comme les voitures
+      paint: { 'line-width': wide(1.8, 5, 10), 'line-offset': wide(1, 4, 7), 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, '#12924f', 0.5, '#e58a00', 1, '#d6202b'] },
+    });
+    map.addLayer({
+      id: 'section-way', type: 'symbol', source: 'sections', filter: isLine, minzoom: 12,
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'radar-sens', 'icon-offset': [0, 17], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.2, 16, 0.4], 'icon-allow-overlap': true },
+    });
+    map.addLayer({
+      id: 'radar-clusters', type: 'circle', source: 'radars', filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': css('--radar'), 'circle-opacity': 0.9, 'circle-stroke-color': halo, 'circle-stroke-width': 1.5,
+        'circle-radius': ['step', ['get', 'point_count'], 12, 25, 15, 100, 19, 500, 25],
+      },
+    });
+    map.addLayer({
+      id: 'radar-count', type: 'symbol', source: 'radars', filter: ['has', 'point_count'],
+      layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-allow-overlap': true },
+      paint: { 'text-color': dark ? '#111214' : '#ffffff' },
+    });
+    map.addLayer({
+      id: 'radar-points', type: 'circle', source: 'radars', filter: ['!', ['has', 'point_count']], maxzoom: 11,
+      paint: {
+        'circle-color': css('--radar'), 'circle-stroke-color': halo,
+        'circle-radius': 4, 'circle-stroke-width': 1,
+      },
+    });
+    const logoSize = ['interpolate', ['linear'], ['zoom'], 11, 0.5, 14, 0.8, 17, 1.1];
+    map.addLayer({
+      id: 'section-ends', type: 'symbol', source: 'sections', filter: ['!=', ['get', 'z'], 'line'], minzoom: 10,
+      layout: {
+        'icon-image': ['concat', 'radar-', ['get', 'z']], 'icon-offset': ['match', ['get', 'z'], 'debut', ['literal', [-20, 0]], ['literal', [0, 0]]], 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.45, 14, 0.7, 17, 0.9], 'icon-allow-overlap': true,
+        'text-field': ['step', ['zoom'], '', 12, ['match', ['get', 'z'], 'debut', 'Début', 'Fin']], 'text-font': ['Noto Sans Bold'], 'text-size': 12.5,
+        'text-anchor': 'top', 'text-offset': ['match', ['get', 'z'], 'debut', ['literal', [-1.4, 1.1]], ['literal', [0, 1.1]]], 'text-optional': true,
+      },
+      paint: { 'text-color': dark ? '#ffffff' : '#111214', 'text-halo-color': halo, 'text-halo-width': 1.8 },
+    });
+    map.addLayer({
+      id: 'radar-logos', type: 'symbol', source: 'radars', filter: ['!', ['has', 'point_count']], minzoom: 11,
+      layout: { 'icon-image': ['concat', 'radar-', ['get', 't']], 'icon-size': logoSize, 'icon-offset': ['case', ['get', 's'], ['literal', [30, 0]], ['literal', [0, 0]]], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+    });
+    map.addLayer({
+      id: 'radar-limits', type: 'symbol', source: 'radars', filter: ['all', ['!', ['has', 'point_count']], ['>', ['get', 'v'], 0]], minzoom: 12.5,
+      layout: { 'icon-image': ['concat', 'radar-v', ['get', 'v']], 'icon-size': logoSize, 'icon-offset': ['case', ['get', 's'], ['literal', [58, 0]], ['literal', [28, 0]]], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+    });
+    addLogos();
     map.addLayer({
       id: 'cluster-halo', type: 'circle', source: 'cams', filter: ['has', 'point_count'],
       paint: {
@@ -150,17 +244,17 @@
       id: 'sel-ring', type: 'circle', source: 'sel',
       paint: {
         'circle-color': colour, 'circle-opacity': 0.22,
-        'circle-radius': 22,
+        'circle-radius': 22, 'circle-stroke-color': colour, 'circle-stroke-width': ['match', ['get', 'c'], 'radar', 2.5, 0],
       },
     });
     map.addLayer({
-      id: 'sel-dot', type: 'circle', source: 'sel',
+      id: 'sel-dot', type: 'circle', source: 'sel', filter: ['!=', ['get', 'c'], 'radar'],   // un radar garde son logo visible
       paint: { 'circle-color': colour, 'circle-radius': 9, 'circle-stroke-color': halo, 'circle-stroke-width': 3 },
     });
   }
 
   function selFeature() {
-    const c = cams[selected];
+    const x = radars[selRadar], c = cams[selected] || (x && { lo: x.lo, la: x.la, c: 'radar' });
     return {
       type: 'FeatureCollection',
       features: c ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lo, c.la] }, properties: { c: c.c } }] : [],
@@ -188,20 +282,23 @@
     const pad = 12;
     const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
     if (!map.getLayer('points')) return;
-    const hits = map.queryRenderedFeatures(box, { layers: ['points', 'clusters'] });
+    const hits = map.queryRenderedFeatures(box, { layers: ['points', 'clusters', 'radar-points', 'radar-clusters', 'radar-logos', 'radar-limits', 'section-ends', 'section-line'] });
     if (!hits.length) { closeSheets(); return; }
 
     // le plus proche du doigt
     let best = hits[0], bestD = Infinity;
     for (const f of hits) {
+      if (f.geometry.type !== 'Point') { if (bestD === Infinity) best = f; continue; }
       const p = map.project(f.geometry.coordinates);
       const d = (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2;
       if (d < bestD) { bestD = d; best = f; }
     }
     if (best.properties.cluster) {
-      map.getSource('cams').getClusterExpansionZoom(best.properties.cluster_id).then(z => {
+      map.getSource(best.source).getClusterExpansionZoom(best.properties.cluster_id).then(z => {
         map.easeTo({ center: best.geometry.coordinates, zoom: Math.min(z + 0.4, 18), duration: 450 });
       });
+    } else if (best.source === 'radars' || best.source === 'sections') {
+      selectRadar(best.properties.i);
     } else {
       select(best.properties.i);
     }
@@ -217,9 +314,12 @@
       total++;
       if (c.lo >= w && c.lo <= e && c.la >= s && c.la <= n) inView++;
     }
+    let nr = 0;
+    if (radarsOn) for (const x of radars) if (x.lo >= w && x.lo <= e && x.la >= s && x.la <= n) nr++;
+    const plus = nr ? ` · <b>${fmt(nr)}</b> radar${nr > 1 ? 's' : ''}` : '';
     $('counter').innerHTML = inView === total
-      ? `<b>${fmt(total)}</b> sites`
-      : `<b>${fmt(inView)}</b> à l'écran · ${fmt(total)}`;
+      ? `<b>${fmt(total)}</b> sites${plus}`
+      : `<b>${fmt(inView)}</b> sur ${fmt(total)} sites${plus}`;
   }
 
   // ---------- Filtres ----------
@@ -252,6 +352,41 @@
       fmt(cams.filter(c => c.c === b.dataset.cat && (showOld || !c.u)).length);
   });
   chipCounts();
+
+  // radars : un seul bouton, le type est dans la fiche
+  const chipRadar = document.createElement('button');
+  chipRadar.className = 'chip';
+  chipRadar.type = 'button';
+  chipRadar.hidden = true;
+  chipRadar.style.setProperty('--c', 'var(--radar)');
+  chipRadar.setAttribute('aria-pressed', String(radarsOn));
+  chipRadar.innerHTML = '<i></i><span>Radars</span><small></small>';
+  chipRadar.addEventListener('click', () => {
+    radarsOn = !radarsOn;
+    store.set('radars', radarsOn ? '1' : '0');
+    chipRadar.setAttribute('aria-pressed', String(radarsOn));
+    map.getSource('radars')?.setData(radarGeo());
+    map.getSource('sections')?.setData(sectionGeo());
+    if (!radarsOn && selRadar >= 0) closeSheets();
+    updateCounter();
+  });
+  chips.appendChild(chipRadar);
+  const json = u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)));
+  Promise.all([json('data/radars.json'), json('data/troncons.json').catch(() => ({}))])
+    .then(([j, t]) => {
+      radars = j.r;
+      sections = t;
+      new Set(radars.map(x => x.v).filter(Boolean)).forEach(v => loadLogo('radar-v' + v, RadarIcons.limit(v)));
+      radarDate = j.date.split('-').reverse().join('/');
+      chipRadar.hidden = false;
+      chipRadar.querySelector('small').textContent = fmt(radars.length);
+      const el3 = $('radar-date');
+      if (el3) el3.textContent = `${fmt(radars.length)} radars, liste du ${radarDate}.`;
+      map.getSource('radars')?.setData(radarGeo());
+      map.getSource('sections')?.setData(sectionGeo());
+      updateCounter();
+    })
+    .catch(() => toast('Les radars n\'ont pas pu être chargés.'));
 
   const nOld = cams.filter(c => c.u).length;
   if (nOld) {
@@ -286,8 +421,54 @@
     return n;
   }
 
+  function selectRadar(i) {
+    setFollow(false);
+    selected = -1;
+    selRadar = i;
+    const x = radars[i];
+    map.getSource('sel')?.setData(selFeature());
+    updateFov();
+    const body = $('sheet-body');
+    body.textContent = '';
+    const badge = el('span', 'badge');
+    badge.style.setProperty('--c', 'var(--radar)');
+    badge.append(el('i'), document.createTextNode('Radar'));
+    body.append(badge, el('h2', '', RADAR[x.t]), el('p', 'sub', [x.n && `Près de : ${x.n}`, x.c].filter(Boolean).join(', ')));
+    const facts = el('dl', 'facts');
+    const fact = (k, v, wide) => {
+      if (!v) return;
+      const d = el('div', wide ? 'wide' : '');
+      d.append(el('dt', '', k), el('dd', '', v));
+      facts.append(d);
+    };
+    const none = { ETFR: 'Contrôle le feu, pas la vitesse', ETPN: 'Contrôle le passage à niveau, pas la vitesse' };
+    fact(x.t === 'ETD' ? 'Limite (voitures)' : 'Limite', x.v ? `${x.v} km/h` : none[x.t] || 'Non indiquée', !x.v || x.t === 'ETVM');
+    const sec = x.t === 'ETVM' && sections[x.i];
+    if (x.t === 'ETVM') fact('Longueur contrôlée', sec ? `≈ ${fmtDist(sec.m)}, du rond vert (début) au damier (fin)` : 'Début et fin non connus', true);
+    fact('Mise en service', x.d);
+    fact('N° du radar', x.i);
+    fact('Coordonnées', `${x.la.toFixed(5)}, ${x.lo.toFixed(5)}`, true);
+    body.append(facts);
+    const actions = el('div', 'actions');
+    const sv = el('a', 'btn primary', 'Voir la rue');
+    sv.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${x.la},${x.lo}`;
+    const go = el('a', 'btn', 'Itinéraire');
+    go.href = `https://www.google.com/maps/dir/?api=1&destination=${x.la},${x.lo}`;
+    for (const a of [sv, go]) { a.target = '_blank'; a.rel = 'noopener'; }
+    actions.append(sv, go);
+    body.append(actions, el('p', 'src', `Source : ministère de l'Intérieur, liste des radars fixes en France (data.gouv.fr, ${radarDate}). Rue et commune : adresse la plus proche, IGN.${sec ? ' Début et fin du tronçon : © contributeurs OpenStreetMap ; trajet : IGN.' : ''}`));
+    openSheet(sheet, false);
+    sheet.scrollTop = 0;
+    const pad = { top: 0, right: 0, bottom: 0, left: 0, ...(innerWidth < 720 ? { bottom: Math.min(sheet.offsetHeight, innerHeight * 0.6), top: 120 } : { left: 440 }) };
+    const all = sec && sec.p.reduce((b, p) => b.extend([p[1], p[0]]), new maplibregl.LngLatBounds([x.lo, x.la], [x.lo, x.la]));
+    const cam = all && map.cameraForBounds(all, { padding: { top: pad.top + 60, right: 150, bottom: pad.bottom + 90, left: pad.left + 60 }, maxZoom: 15 });
+    if (cam) map.easeTo({ ...cam, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 600 });
+    else map.easeTo({ center: [x.lo, x.la], zoom: Math.max(map.getZoom(), 14.5), padding: pad, duration: 500 });
+  }
+
   function select(i) {
     setFollow(false);
+    selRadar = -1;
     selected = i;
     const c = cams[i];
     const cat = CAT[c.c];
@@ -394,8 +575,8 @@
   function closeSheets() {
     hide(sheet); hide(info);
     scrim.hidden = true;
-    if (selected >= 0) {
-      selected = -1;
+    if (selected >= 0 || selRadar >= 0) {
+      selected = selRadar = -1;
       updateFov();
       map.getSource('sel')?.setData(selFeature());
       map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 250 });
@@ -756,7 +937,7 @@
         const li = el('li');
         const d = el('button');
         d.disabled = true;
-        d.append(el('span', 'r-sub', 'Aucun résultat à Paris'));
+        d.append(el('span', 'r-sub', 'Aucun résultat'));
         li.append(d);
         rows.push(li);
       }
@@ -767,7 +948,6 @@
     fetch(`${GEOCODER}/search?q=${encodeURIComponent(text)}&limit=6&lat=${PARIS[1]}&lon=${PARIS[0]}`)
       .then(r => r.ok ? r.json() : { features: [] })
       .then(j => render((j.features || [])
-        .filter(f => String(f.properties.citycode || '').startsWith('751') || String(f.properties.postcode || '').startsWith('75'))
         .slice(0, 4)
         .map(f => {
           const p = f.properties;

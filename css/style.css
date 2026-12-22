@@ -15,6 +15,7 @@
   --hp: #6a4be0;
   --ret: #7d828a;
   --alert: #f0343c;
+  --radar: #d6202b;
   --route: #f59e0b;
   --public: #2f6bff;
   --transport: #10a37f;
@@ -45,6 +46,7 @@
   --hp: #a48cff;
   --ret: #8b9098;
   --alert: #ff5a5f;
+  --radar: #ff4d4d;
   --route: #fbbf24;
   --public: #5b8cff;
   --transport: #2dd4a7;
@@ -401,4 +403,4 @@ dl { margin: 0; }
 
 /* cinq statuts : sur grand écran les pastilles passent à la ligne au lieu de défiler */
 @media (min-width: 720px) { .chips { flex-wrap: wrap; overflow: visible; } }
-@media (min-width: 720px) { .maplibregl-ctrl-top-left { margin-top: 44px; } }
+@media (min-width: 720px) { .maplibregl-ctrl-top-left { margin-top: 90px; } }

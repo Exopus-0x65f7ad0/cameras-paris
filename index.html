@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Caméras Paris">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23ff4d4f' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23ff4d4f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
 <div id="map" aria-label="Carte des caméras de Paris"></div>
@@ -26,7 +26,7 @@
     </button>
   </div>
   <ul id="results" class="results glass" hidden></ul>
-  <div id="chips" class="chips" role="group" aria-label="Filtrer par type de caméra"></div>
+  <div id="chips" class="chips" role="group" aria-label="Filtrer par type"></div>
 </header>
 
 <div class="side">
@@ -94,6 +94,9 @@
     <p>À Paris, les infractions sont constatées à distance depuis les caméras du PVPP. Les points <span class="dot" style="--c:var(--vv)"></span>Vidéo-verbalisation sont les caméras que l'annexe 2 de l'arrêté de 2023 rend visibles par les agents habilités de la Ville de Paris, chargés de cette verbalisation. Les points <span class="dot" style="--c:var(--pvpp)"></span>Police ne figurent pas dans cette annexe. La police, elle, peut consulter toutes les caméras.</p>
     <p><span class="dot" style="--c:var(--tmp)"></span>Temporaires : caméras autorisées pour quelques mois par un arrêté de 2026. <span class="dot" style="--c:var(--hp)"></span>Hors Paris : sites de la même liste à Boulogne, Bagnolet, Saint-Denis, Viry-Châtillon et sur l'autoroute A1. <span class="dot" style="--c:var(--ret)"></span>Retirées : sites absents de la liste de 2023, ou dont l'autorisation est finie ; leur zone ne compte pas dans la couverture.</p>
 
+    <h3>Radars</h3>
+    <p><span class="dot" style="--c:var(--radar)"></span>Radars fixes de toute la France : <a href="https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france" target="_blank" rel="noopener">liste officielle du ministère de l'Intérieur</a>. <span id="radar-date"></span> Le site vérifie chaque jour si une nouvelle liste est parue. Les voitures-radars et les radars déplaçables n'y figurent pas. Pour une partie des radars tronçons, le début et la fin viennent d'OpenStreetMap et le trajet de l'IGN ; les autres restent de simples points.</p>
+
     <h3>Champ de vision</h3>
     <p>Chaque caméra affiche ce qu'elle peut voir : une zone foncée (jusqu'à 50 m) où une personne est identifiable, une zone claire (jusqu'à 150 m) où elle est seulement détectée. Une rue sans couleur n'est vue par aucune caméra de la liste.</p>
     <p>Le calcul part des façades de tous les bâtiments de Paris, de leur hauteur mesurée par l'IGN, des murs d'enceinte et haies mesurés au laser, et du relief (rues en pente, quais, ponts). La caméra est supposée perchée à 6 m : la vue s'arrête au premier immeuble, les angles de rue sont respectés au mètre près. Un obstacle plus bas que la caméra (mur, haie, kiosque, garage) ne cache que les personnes juste derrière lui ; au-delà, la caméra voit de nouveau. Les caméras du PVPP sont des dômes orientables, elles peuvent donc regarder dans toutes les directions. Si la position officielle tombe dans un immeuble, la caméra est replacée dehors, côté rue.</p>
@@ -101,7 +104,7 @@
     <p>Avec la localisation, « Vous voient » compte les caméras dont le champ estimé couvre votre position.</p>
 
     <h3>Limites</h3>
-    <p>La liste officielle date de juillet 2023 : les caméras installées, déplacées ou retirées depuis n'y figurent pas. En septembre 2026, un vœu du conseil du 8<sup>e</sup> arrondissement parle de 1 614 sites : il en manque donc plus d'une centaine ici, dont nous n'avons pas trouvé la liste détaillée. Quinze sites de banlieue décrits trop vaguement ne sont pas placés, et les zones ne sont pas calculées à Saint-Denis, à Viry-Châtillon ni sur l'A1. Environ 200 emplacements ont une position approximative (indiqué dans leur fiche). Les caméras privées, celles des transports et les radars ne sont pas affichés.</p>
+    <p>La liste officielle date de juillet 2023 : les caméras installées, déplacées ou retirées depuis n'y figurent pas. En septembre 2026, un vœu du conseil du 8<sup>e</sup> arrondissement parle de 1 614 sites : il en manque donc plus d'une centaine ici, dont nous n'avons pas trouvé la liste détaillée. Quinze sites de banlieue décrits trop vaguement ne sont pas placés, et les zones ne sont pas calculées à Saint-Denis, à Viry-Châtillon ni sur l'A1. Environ 200 emplacements ont une position approximative (indiqué dans leur fiche). Les caméras privées, celles des transports et les caméras des autres villes ne sont pas affichées.</p>
 
     <p class="fine">Fond de carte © OpenFreeMap, © OpenMapTiles, données © contributeurs OpenStreetMap (ODbL). Adresses : Géoplateforme IGN / Base Adresse Nationale. Bâtiments du calcul de champ de vision : contributeurs OpenStreetMap ; hauteurs, relief, ponts et rues : IGN, BD TOPO et LiDAR HD. Données PVPP : Licence Ouverte.</p>
   </div>
@@ -110,9 +113,10 @@
 <div id="toast" class="toast glass" role="status" hidden></div>
 
 <script src="vendor/maplibre-gl.js"></script>
-<script src="data/cameras.js?v=11"></script>
-<script src="data/fov.js?v=11"></script>
-<script src="js/fov.js?v=11"></script>
-<script src="js/app.js?v=11"></script>
+<script src="data/cameras.js?v=16"></script>
+<script src="data/fov.js?v=16"></script>
+<script src="js/fov.js?v=16"></script>
+<script src="js/radar-icons.js?v=16"></script>
+<script src="js/app.js?v=16"></script>
 </body>
 </html>
