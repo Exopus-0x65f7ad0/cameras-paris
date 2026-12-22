@@ -58,7 +58,7 @@ flowchart LR
 | Données | Fréquence | Source |
 |---|---|---|
 | Radars | chaque jour | Ministère de l'Intérieur, data.gouv.fr |
-| Début, fin et trajet des radars tronçons | chaque jour | OpenStreetMap et itinéraires IGN |
+| Début, fin et trajet des radars tronçons | chaque semaine | OpenStreetMap et itinéraires IGN |
 | Nouvelles caméras autorisées | chaque jour | Arrêtés du Bulletin officiel de la Ville de Paris |
 | Zone visible des nouvelles caméras | chaque jour, s'il y en a | OpenStreetMap et IGN |
 | Zone visible de toutes les caméras | chaque mois | OpenStreetMap et IGN |

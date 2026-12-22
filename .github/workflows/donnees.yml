@@ -1,6 +1,7 @@
 name: Mise à jour des données
 
-# Chaque jour : radars (ministère de l'Intérieur), tronçons (OpenStreetMap, IGN) et caméras (Bulletin officiel de Paris).
+# Chaque jour : radars (ministère de l'Intérieur) et caméras (Bulletin officiel de Paris).
+# Une fois par semaine : tronçons (OpenStreetMap, IGN), dont les serveurs gratuits ne sont pas faits pour un usage quotidien.
 # Une source en panne n'empêche pas les autres ; ses données restent celles de la veille.
 on:
   schedule:
@@ -29,7 +30,11 @@ jobs:
         run: python tools/update_radars.py
       - id: troncons
         continue-on-error: true
-        run: python tools/build_troncons.py
+        run: |
+          # serveur saturé : nouvel essai le lendemain ; une alerte seulement après 30 jours sans réussite
+          age=$(( ($(date +%s) - $(date -d "$(cat data/troncons-verifies.txt 2>/dev/null || echo 2000-01-01)" +%s)) / 86400 ))
+          if [ "$age" -lt 7 ]; then echo "tronçons vérifiés il y a $age jour(s)"; exit 0; fi
+          if python tools/build_troncons.py; then date -u +%F > data/troncons-verifies.txt; else [ "$age" -lt 30 ]; fi
       - id: cameras
         continue-on-error: true
         run: python tools/update_cameras.py
