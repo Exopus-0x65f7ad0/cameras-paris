@@ -276,7 +276,14 @@
     });
   }
 
-  map.on('style.load', () => { showWalls(); addLayers(); updateFov(); });
+  // noms des lieux en français plutôt qu'en anglais
+  function frenchNames() {
+    map.getStyle().layers.forEach(l => {
+      if (l.source !== 'openmaptiles' || !/name/.test(JSON.stringify(l.layout?.['text-field'] || ''))) return;
+      map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:fr'], ['get', 'name'], ['get', 'name_en']]);
+    });
+  }
+  map.on('style.load', () => { frenchNames(); showWalls(); addLayers(); updateFov(); });
   map.on('load', updateCounter);
   map.on('moveend', updateCounter);
   map.on('load', () => updateFov());
@@ -375,7 +382,7 @@
     if (!radarsOn && selRadar >= 0) closeSheets();
     updateCounter();
   });
-  chips.appendChild(chipRadar);
+  chips.insertBefore(chipRadar, chips.children[2] || null);   // visible sans défiler sur un téléphone
   const json = u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)));
   Promise.all([json('data/radars.json'), json('data/troncons.json').catch(() => ({}))])
     .then(([j, t]) => {
@@ -404,6 +411,9 @@
     if (text != null) n.textContent = text;
     return n;
   }
+
+  // fiche en bas de l'écran (téléphone tenu droit), sinon à gauche
+  const bottomSheet = () => innerWidth < (innerHeight <= 500 ? 560 : 720);
 
   function selectRadar(i) {
     setFollow(false);
@@ -443,7 +453,7 @@
     body.append(actions, el('p', 'src', `Source : ministère de l'Intérieur, liste des radars fixes en France (data.gouv.fr, ${radarDate}). Rue et commune : adresse la plus proche, IGN.${sec ? ' Début et fin du tronçon : © contributeurs OpenStreetMap ; trajet : IGN.' : ''}`));
     openSheet(sheet, false);
     sheet.scrollTop = 0;
-    const pad = { top: 0, right: 0, bottom: 0, left: 0, ...(innerWidth < 720 ? { bottom: Math.min(sheet.offsetHeight, innerHeight * 0.6), top: 120 } : { left: 440 }) };
+    const pad = { top: 0, right: 0, bottom: 0, left: 0, ...(bottomSheet() ? { bottom: Math.min(sheet.offsetHeight, innerHeight * 0.6), top: 120 } : { left: 440 }) };
     const all = sec && sec.p.reduce((b, p) => b.extend([p[1], p[0]]), new maplibregl.LngLatBounds([x.lo, x.la], [x.lo, x.la]));
     const cam = all && map.cameraForBounds(all, { padding: { top: pad.top + 60, right: 150, bottom: pad.bottom + 90, left: pad.left + 60 }, maxZoom: 15 });
     if (cam) map.easeTo({ ...cam, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 600 });
@@ -522,7 +532,7 @@
     sheet.scrollTop = 0;
 
     // centre la caméra dans la partie visible au-dessus de la fiche
-    const narrow = innerWidth < 720;
+    const narrow = bottomSheet();
     map.easeTo({
       center: [c.lo, c.la],
       zoom: Math.max(map.getZoom(), 15.5),
@@ -590,7 +600,7 @@
   }
 
   // ---------- À propos ----------
-  $('info-total').innerHTML = `<b>${fmt((totals.vv || 0) + (totals.pvpp || 0))}</b> sites du plan de vidéoprotection de la Préfecture de police, dont <b>${fmt(totals.vv || 0)}</b> ouverts aux agents de la Ville de Paris pour la vidéo-verbalisation. Un site porte souvent plusieurs caméras : fin 2022, la Préfecture en comptait 4 055 sur 1 475 sites.`;
+  $('info-total').innerHTML = `<b>${fmt((totals.vv || 0) + (totals.pvpp || 0))}</b> sites du plan de vidéoprotection de la Préfecture de police, dont <b>${fmt(totals.vv || 0)}</b> ouverts aux agents de la Ville de Paris pour la vidéo-verbalisation. Un site porte souvent plusieurs caméras : fin 2022, la Préfecture en comptait 4 055 sur 1 475 sites.`;
   $('btn-info').addEventListener('click', () => { hideResults(); openSheet(info, true); info.scrollTop = 0; });
 
   // ---------- Thème ----------
@@ -822,7 +832,7 @@
       if (!inside) toast('Hors de Paris, seuls les radars sont recensés, pas les caméras.');
     } else if (following) {
       if (goalZoom != null && map.getZoom() > goalZoom - 0.05) goalZoom = null;
-      map.easeTo({ center: [me.lo, me.la], ...(goalZoom != null ? { zoom: goalZoom } : {}), duration: 700, easing: t => t });
+      map.easeTo({ center: [me.lo, me.la], ...(goalZoom != null ? { zoom: goalZoom } : {}), padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 700, easing: t => t });
     }
     updateHud();
   }
@@ -912,6 +922,10 @@
 
   const ICON_PIN = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.4"/></svg>';
   const ICON_CAM = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" class="fill"/></svg>';
+
+  // clavier ouvert : iOS ne réduit que la zone visible, la liste doit s'arrêter au-dessus
+  const fitKeyboard = () => root.style.setProperty('--vvh', `${Math.round(visualViewport.height)}px`);
+  if (window.visualViewport) { fitKeyboard(); visualViewport.addEventListener('resize', fitKeyboard); }
 
   function hideResults() { results.hidden = true; results.textContent = ''; }
 

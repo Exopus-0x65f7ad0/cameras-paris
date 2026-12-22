@@ -403,3 +403,35 @@ dl { margin: 0; }
 /* cinq statuts : sur grand écran les pastilles passent à la ligne au lieu de défiler */
 @media (min-width: 720px) { .chips { flex-wrap: wrap; overflow: visible; } }
 @media (min-width: 720px) { .maplibregl-ctrl-top-left { margin-top: 90px; } }
+
+/* ---------- iPhone et écrans tactiles ---------- */
+.results { background: var(--surface-solid); max-height: min(46vh, calc(var(--vvh, 100vh) - var(--sat) - 84px)); overscroll-behavior: contain; }
+.results:not([hidden]) + .chips { display: none; }
+.prose a { color: inherit; }
+/* zone de toucher de 46 px sans agrandir le dessin */
+.iconbtn.small::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+@media (pointer: coarse) {
+  .chip { height: 40px; border-radius: 20px; }
+  .maplibregl-ctrl-top-left { top: calc(var(--sat) + 116px); }
+}
+/* la fiche laisse voir la caméra choisie au-dessus d'elle ; le reste défile */
+@media (max-width: 719px) { #sheet { max-height: 56dvh; } }
+@media (min-width: 720px) {
+  .top, .hud, .sheet { left: calc(var(--sal) + 20px); }
+  .maplibregl-ctrl-top-left { left: calc(var(--sal) + 10px); }
+}
+/* téléphone à l'horizontale : peu de hauteur, une seule rangée de filtres */
+@media (min-width: 560px) and (max-height: 500px) {
+  .top { left: calc(var(--sal) + 12px); right: calc(var(--sar) + 76px); width: auto; max-width: none; margin: 0; }
+  .searchbar, .results { width: min(420px, 100%); }
+  .searchbar { height: 44px; }
+  .results { max-height: calc(var(--vvh, 100vh) - var(--sat) - 70px); }
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin-top: 8px; }
+  .maplibregl-ctrl-top-left { top: calc(var(--sat) + 102px); left: calc(var(--sal) + 2px); margin-top: 0; }
+  .side { bottom: calc(var(--sab) + 10px); gap: 8px; }
+  .hud, .counter { left: calc(var(--sal) + 12px); }
+  .counter { bottom: calc(var(--sab) + 10px); transform: none; }
+  .hud { bottom: calc(var(--sab) + 56px); }
+  .maplibregl-ctrl-bottom-right { bottom: calc(var(--sab) + 6px); }
+  .sheet, .sheet.tall { left: calc(var(--sal) + 12px); right: auto; margin: 0; width: min(400px, 52vw); bottom: calc(var(--sab) + 8px); max-height: calc(100dvh - var(--sat) - var(--sab) - 16px); padding-bottom: 18px; border-radius: 22px; border-bottom: 1px solid var(--line); }
+}
