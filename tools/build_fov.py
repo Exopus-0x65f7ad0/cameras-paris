@@ -2,7 +2,7 @@
 
 Usage : python -I tools/build_fov.py data/cameras.js <buildings.json> data/fov.js [walls.json [heights.json [relief/]]]
 
-buildings.json, walls.json : OpenStreetMap (fetch_buildings.py, fetch_walls.py)
+buildings.json, walls.json : OpenStreetMap (fetch_osm.py)
 heights.json               : hauteurs et emprises IGN BD TOPO (fetch_heights.py)
 relief/                    : altitude du sol, hauteurs laser, ponts, rues (fetch_relief.py)
 

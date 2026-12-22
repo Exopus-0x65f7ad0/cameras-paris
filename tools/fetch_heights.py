@@ -5,13 +5,16 @@ Usage : python -I tools/fetch_heights.py <heights.json>
 Sortie : [[hauteur_m, [lon, lat, lon, lat, ...]], ...]  (contour extérieur de chaque bâtiment)
 """
 import json
+import os
 import sys
 import time
 import urllib.parse
 import urllib.request
 
 S, N, W, E = 48.812, 48.906, 2.220, 2.474
-NX, NY, PAGE = 8, 6, 5000
+if os.environ.get("ZONE"):             # "sud,nord,ouest,est" : une petite zone au lieu de tout Paris (fov_new.py)
+    S, N, W, E = map(float, os.environ["ZONE"].split(","))
+NX, NY, PAGE = (1, 1, 5000) if os.environ.get("ZONE") else (8, 6, 5000)
 API = "https://data.geopf.fr/wfs/ows"
 seen, out = set(), []
 for iy in range(NY):

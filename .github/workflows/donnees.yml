@@ -17,13 +17,13 @@ concurrency:
 jobs:
   maj:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install --quiet pypdf==6.7.5
+      - run: pip install --quiet -r tools/requirements.txt
       - id: radars
         continue-on-error: true
         run: python tools/update_radars.py
@@ -33,6 +33,9 @@ jobs:
       - id: cameras
         continue-on-error: true
         run: python tools/update_cameras.py
+      - id: zones
+        continue-on-error: true
+        run: python -I tools/fov_new.py
       - name: Enregistrer s'il y a du nouveau
         run: |
           # GitHub coupe les tâches quotidiennes d'un dépôt sans activité depuis 60 jours : une trace par semaine suffit
@@ -49,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh issue create --title "Arrêtés de vidéoprotection à vérifier" --body-file a_verifier.md
       - name: Prévenir si une source est en panne
-        if: steps.radars.outcome == 'failure' || steps.troncons.outcome == 'failure' || steps.cameras.outcome == 'failure'
+        if: steps.radars.outcome == 'failure' || steps.troncons.outcome == 'failure' || steps.cameras.outcome == 'failure' || steps.zones.outcome == 'failure'
         run: |
-          echo "radars : ${{ steps.radars.outcome }}, tronçons : ${{ steps.troncons.outcome }}, caméras : ${{ steps.cameras.outcome }}"
+          echo "radars : ${{ steps.radars.outcome }}, tronçons : ${{ steps.troncons.outcome }}, caméras : ${{ steps.cameras.outcome }}, zones : ${{ steps.zones.outcome }}"
           exit 1

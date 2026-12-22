@@ -22,8 +22,8 @@ class Relief:
         for r in json.load(open(os.path.join(folder, "routes.json"))):
             a = np.array(r, dtype=np.float64).reshape(-1, 2)
             self.roads.append(np.c_[a[:-1], a[1:]])
-        self.roads = np.vstack(self.roads)
-        self.bbox = np.array([b.bounds for b in self.bridges])
+        self.roads = np.vstack(self.roads) if self.roads else np.zeros((0, 4))
+        self.bbox = np.array([b.bounds for b in self.bridges]).reshape(-1, 4)       # parfois aucun pont
 
     def _tile(self, kind, i, j):
         k = (kind, i, j)

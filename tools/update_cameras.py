@@ -6,7 +6,7 @@ Usage : python tools/update_cameras.py          (mise à jour quotidienne, deman
 Source : Bulletin officiel de la Ville de Paris, https://bovp.apps.paris.fr (arrêtés « DUPA » de la Préfecture).
 Si l'adresse est déjà connue, l'autorisation est prolongée (z = numéro de l'arrêté remplacé). Une caméra n'est ajoutée que si l'arrêté se lit sans ambiguïté : police, une seule adresse d'installation, une date
 de fin, adresse trouvée au numéro près. Sinon l'arrêté est listé dans a_verifier.md, et rien n'est ajouté.
-data/arretes.json : arrêtés déjà traités. data/nouvelles.js : caméras ajoutées, sans champ de vision calculé.
+data/arretes.json : arrêtés déjà traités. data/nouvelles.js : caméras ajoutées ; fov_new.py calcule ensuite leur champ de vision.
 """
 import datetime
 import html
@@ -23,6 +23,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DATA = os.path.join(ROOT, "data")
 SITE = "https://bovp.apps.paris.fr/"
 LIST = SITE + "index.php?id=212&l_typdoc=n%2Cs&lvl=concept_see&nb_per_page_custom=200&page="
+PP_MAP = "videoprotection-implantation-des-cameras-kml-ods"
 MONTHS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 
 
@@ -154,10 +155,19 @@ def main():
         elif not re.search(r"composition de la commission|portant communication", title):
             todo.append((k, title, "pas un arrêté d'installation simple"))
         seen.add(k)
+    # carte de la Préfecture (data.gouv.fr) : figée depuis 2018 ; si elle bouge un jour, il faudra la relire
+    src_path = os.path.join(DATA, "sources.json")
+    old = json.load(open(src_path, encoding="utf-8")) if os.path.exists(src_path) else {}
+    res = json.loads(get("https://www.data.gouv.fr/api/1/datasets/" + PP_MAP + "/"))["resources"]
+    now = {r["title"]: r["last_modified"][:10] for r in res}
+    if old and now != old:
+        todo.append((None, "Carte des caméras de la Préfecture (data.gouv.fr)", "nouvelle version publiée"))
+    with open(src_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(now, f, ensure_ascii=False, indent=1)
     if todo:
         with open(os.path.join(ROOT, "a_verifier.md"), "w", encoding="utf-8") as f:
             f.write("Ces arrêtés n'ont pas pu être ajoutés automatiquement :\n\n")
-            f.writelines(f"- [{t}]({SITE}doc_num.php?explnum_id={k}) : {why}\n" for k, t, why in todo)
+            f.writelines(f"- [{t}]({SITE + 'doc_num.php?explnum_id=' + str(k) if k else 'https://www.data.gouv.fr/datasets/' + PP_MAP}) : {why}\n" for k, t, why in todo)
     with open(seen_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(sorted(seen), f)
     with open(new_path, "w", encoding="utf-8", newline="\n") as f:

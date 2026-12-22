@@ -644,7 +644,7 @@
   function fovOf(i) {
     let v = fovCache.get(i);
     if (v || !FOV || cams[i].nz) return v || null;
-    const c = cams[i], g = FovGeom.decode(FOV.d[i]), KX = kx(c.la);
+    const c = cams[i], g = FovGeom.decode(c.f || FOV.d[i]), KX = kx(c.la);
     const ll = zone => zone.map(poly => poly.map(ring => {
       const out = ring.map(p => [c.lo + p[0] / KX, c.la + p[1] / KY]);
       out.push(out[0]);
@@ -927,6 +927,17 @@
   const fitKeyboard = () => root.style.setProperty('--vvh', `${Math.round(visualViewport.height)}px`);
   if (window.visualViewport) { fitKeyboard(); visualViewport.addEventListener('resize', fitKeyboard); }
 
+  // point posé sur l'adresse choisie
+  let spot = null;
+  function setSpot(lngLat, label) {
+    spot?.remove();
+    spot = null;
+    if (!lngLat) return;
+    const node = el('div', 'spot');
+    node.append(el('span', 'spot-dot'), el('span', 'spot-label', label));
+    spot = new maplibregl.Marker({ element: node }).setLngLat(lngLat).addTo(map);
+  }
+
   function hideResults() { results.hidden = true; results.textContent = ''; }
 
   function row(icon, main, sub, onPick, colour) {
@@ -980,7 +991,10 @@
           return row(ICON_PIN, p.name || p.label, [p.postcode, p.city].filter(Boolean).join(' '), () => {
             q.value = p.name || p.label;
             closeSheets();
-            map.flyTo({ center: f.geometry.coordinates, zoom: p.type === 'municipality' ? 13.5 : 16.5, duration: 900 });
+            setFollow(false);   // sinon le GPS ramène aussitôt la carte sur soi
+            const town = p.type === 'municipality';
+            setSpot(town ? null : f.geometry.coordinates, p.name || p.label);
+            map.flyTo({ center: f.geometry.coordinates, zoom: town ? 13.5 : 17, padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 900 });
           });
         })))
       .catch(() => render([]));
@@ -991,5 +1005,5 @@
   q.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); results.querySelector('button:not([disabled])')?.click(); }
   });
-  clear.addEventListener('click', () => { q.value = ''; clear.hidden = true; hideResults(); q.focus(); });
+  clear.addEventListener('click', () => { q.value = ''; clear.hidden = true; setSpot(null); hideResults(); q.focus(); });
 })();

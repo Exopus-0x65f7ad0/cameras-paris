@@ -1,0 +1,49 @@
+name: Recalcul des champs de vision
+
+# Une fois par mois : reprend les bâtiments, murs, hauteurs et relief à jour, et refait les zones de toutes les caméras.
+on:
+  schedule:
+    - cron: "43 2 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: donnees
+
+jobs:
+  calcul:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: pip install --quiet -r tools/requirements.txt
+      - name: Télécharger le terrain
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"
+          python -I tools/fetch_osm.py "$RUNNER_TEMP/t/buildings.json" "$RUNNER_TEMP/t/walls.json" "$RUNNER_TEMP/t/idf.osm.pbf"
+          python -I tools/fetch_heights.py "$RUNNER_TEMP/t/heights.json"
+          python -I tools/fetch_relief.py data/cameras.js "$RUNNER_TEMP/t/relief"
+      - name: Calculer
+        run: python -I tools/build_fov.py data/cameras.js "$RUNNER_TEMP/t/buildings.json" "$RUNNER_TEMP/fov.js" "$RUNNER_TEMP/t/walls.json" "$RUNNER_TEMP/t/heights.json" "$RUNNER_TEMP/t/relief"
+      - name: Contrôler avant de remplacer
+        run: |
+          node tools/test_fov.js "$RUNNER_TEMP/fov.js"
+          python -I tools/compare_fov.py data/fov.js "$RUNNER_TEMP/fov.js"
+      - name: Enregistrer
+        run: |
+          cp "$RUNNER_TEMP/fov.js" data/fov.js
+          git add data/fov.js
+          if git diff --cached --quiet; then echo "Rien de nouveau"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Champs de vision recalculés"
+          git pull --rebase
+          git push

@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 S, N, W, E = 48.812, 48.906, 2.220, 2.474
+BOX = [float(v) for v in os.environ.get("ZONE", f"{S},{N},{W},{E}").split(",")]   # ponts et rues ; la grille des dalles, elle, ne bouge pas
 DX, DY = 0.0135, 0.009          # taille d'une dalle en degrés (environ 990 x 995 m)
 SIZE = {"mnt": 500, "mnh": 2000}
 LAYER = "IGNF_LIDAR-HD_%s_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
@@ -73,7 +74,7 @@ def wfs(layer, props, keep):
     while True:
         d = json.loads(get("https://data.geopf.fr/wfs/ows", {
             "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "BDTOPO_V3:" + layer,
-            "BBOX": f"{S},{W},{N},{E},urn:ogc:def:crs:EPSG::4326", "SRSNAME": "EPSG:4326", "PROPERTYNAME": props,
+            "BBOX": f"{BOX[0]},{BOX[2]},{BOX[1]},{BOX[3]},urn:ogc:def:crs:EPSG::4326", "SRSNAME": "EPSG:4326", "PROPERTYNAME": props,
             "OUTPUTFORMAT": "application/json", "COUNT": 5000, "STARTINDEX": start, "SORTBY": "cleabs"}))["features"]
         for f in d:
             if keep(f["properties"]) and f.get("geometry"):
