@@ -399,7 +399,6 @@ dl { margin: 0; }
 
 .hud-cell { padding: 8px 12px 9px; }
 .hud-cell.alert .hud-v { color: var(--alert); }
-.chip.old i { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
 
 /* cinq statuts : sur grand écran les pastilles passent à la ligne au lieu de défiler */
 @media (min-width: 720px) { .chips { flex-wrap: wrap; overflow: visible; } }

@@ -35,6 +35,7 @@
     dark: 'https://tiles.openfreemap.org/styles/dark',
   };
   const PARIS = [2.3488, 48.8566];
+  const BOUNDS = [[1.95, 48.62], [2.75, 49.08]];   // zone des caméras ; les radars couvrent toute la France
   const GEOCODER = 'https://data.geopf.fr/geocodage';
 
   const $ = id => document.getElementById(id);
@@ -45,8 +46,7 @@
   };
 
   const active = new Set(CATS.map(c => c.id));
-  let showOld = store.get('old2') === '1';
-  const shown = c => active.has(c.c) && (showOld || !c.u);
+  const shown = c => active.has(c.c);
 
   // ---------- Thème ----------
   const root = document.documentElement;
@@ -79,7 +79,7 @@
     type: 'FeatureCollection',
     features: cams.reduce((out, c, i) => {
       if (shown(c)) {
-        out.push({ type: 'Feature', id: i, geometry: { type: 'Point', coordinates: [c.lo, c.la] }, properties: { i, c: c.c, u: c.u ? 1 : 0 } });
+        out.push({ type: 'Feature', id: i, geometry: { type: 'Point', coordinates: [c.lo, c.la] }, properties: { i, c: c.c } });
       }
       return out;
     }, []),
@@ -240,8 +240,6 @@
       layout: { 'circle-sort-key': ['match', ['get', 'c'], 'vv', 6, 'pvpp', 5, 'tmp', 7, 'hp', 4, 1] },
       paint: {
         'circle-color': colour,
-        'circle-opacity': ['case', ['==', ['get', 'u'], 1], 0.4, 1],
-        'circle-stroke-opacity': ['case', ['==', ['get', 'u'], 1], 0.55, 1],
         'circle-radius': ['interpolate', ['linear'], ["zoom"], 12, 3.2, 15, 5.5, 18, 9],
         'circle-stroke-color': halo,
         'circle-stroke-width': ['interpolate', ['linear'], ["zoom"], 12, 0.8, 16, 2],
@@ -356,7 +354,7 @@
   // les compteurs des pastilles ne comptent que les caméras réellement affichables
   const chipCounts = () => chips.querySelectorAll('.chip[data-cat]').forEach(b => {
     b.querySelector('small').textContent =
-      fmt(cams.filter(c => c.c === b.dataset.cat && (showOld || !c.u)).length);
+      fmt(cams.filter(c => c.c === b.dataset.cat).length);
   });
   chipCounts();
 
@@ -395,27 +393,6 @@
     })
     .catch(() => toast('Les radars n\'ont pas pu être chargés.'));
 
-  const nOld = cams.filter(c => c.u).length;
-  if (nOld) {
-    const b = document.createElement('button');
-    b.className = 'chip old';
-    b.type = 'button';
-    b.style.setProperty('--c', 'var(--muted)');
-    b.setAttribute('aria-pressed', String(showOld));
-    b.innerHTML = `<i></i><span>À confirmer</span><small>${fmt(nOld)}</small>`;
-    b.addEventListener('click', () => {
-      showOld = !showOld;
-      store.set('old2', showOld ? '1' : '0');
-      b.setAttribute('aria-pressed', String(showOld));
-      chipCounts();
-      map.getSource('cams')?.setData(geojson());
-      if (selected >= 0 && !shown(cams[selected])) closeSheets();
-      updateFov();
-      updateHud();
-      updateCounter();
-    });
-    chips.appendChild(b);
-  }
 
   // ---------- Fiche caméra ----------
   const sheet = $('sheet'), info = $('info'), scrim = $('scrim');
@@ -508,7 +485,6 @@
     fact('Zone filmée', ZONES[c.z] || c.z);
     fact('Limite', c.v ? `${c.v} km/h` : '');
     fact('Sur place', c.nb > 1 ? `${c.nb} caméras à cet emplacement` : '', true);
-    fact('Fiabilité', c.u ? 'Relevé ancien, jamais revérifié : cette caméra a peut-être été retirée' : '', true);
     fact('Dernier relevé', c.y);
     fact('Mise en service', c.d);
     if (c.e) fact(c.c === 'ret' ? 'Autorisée jusqu\'au' : 'Fin de l\'autorisation', c.e.split('-').reverse().join('/'));
@@ -518,7 +494,8 @@
       : c.c === 'pvpp' ? 'Consultée par la police ; pas ouverte aux agents de la Ville de Paris dans l\'arrêté de 2023' : '', true);
     fact('Position', c.ap ? 'Approximative' : '');
     fact('Champ de vision estimé', c.nz ? 'Non calculé ici' : `${c.s === 'tp' ? 'Orientation inconnue, calculé à 360°' : 'Dôme orientable à 360°'} · identification ≈ ${R1} m · détection ≈ ${R2} m`, true);
-    fact('Surface visible', fovArea(i), true);
+    fact('Surface visible', fovArea(i) || (FOV || c.nz ? '' : 'Chargement…'), true);
+    if (!FOV && !c.nz) facts.lastElementChild.lastElementChild.id = 'area-dd';
     if (me) fact('Distance', `À ${fmtDist(metres(me, c))} de vous`, true).id = 'dist-dd';
     fact('Coordonnées', `${c.la.toFixed(5)}, ${c.lo.toFixed(5)}`, facts.querySelectorAll('div:not(.wide)').length % 2 === 0);
     body.append(facts);
@@ -630,8 +607,29 @@
   const KY = 110574, RAD = Math.PI / 180;
   const kx = lat => 111320 * Math.cos(lat * RAD);
   const FOV_ZOOM = 11;
-  const FOV = window.FOV && window.FOV.v === 2 && window.FOV.n === nBase ? window.FOV : null;
-  const R1 = FOV ? FOV.r1 : 50, R2 = FOV ? FOV.r2 : 150;
+  let FOV = null, R1 = 50, R2 = 150;
+  // 2,2 Mo : chargés une fois la carte affichée
+  const version = new URL(document.currentScript.src).search;
+  let fovAsked = false;
+  function loadFov() {
+    if (fovAsked) return;
+    fovAsked = true;
+    const tag = document.createElement('script');
+    tag.src = 'data/fov.js' + version;
+    tag.onload = () => {
+      const f = window.FOV;
+      if (!f || f.v !== 2 || f.n !== nBase) return;
+      FOV = f; R1 = f.r1; R2 = f.r2;
+      fovKey = '';
+      updateFov();
+      const dd = $('area-dd');
+      if (dd && selected >= 0) dd.textContent = fovArea(selected);
+    };
+    tag.onerror = () => { fovAsked = false; toast('Les champs de vision n\'ont pas pu être chargés.'); };
+    document.head.append(tag);
+  }
+  map.once('load', loadFov);
+  setTimeout(loadFov, 4000);   // fond de carte lent ou en panne
   const fovCache = new Map();
   function fovOf(i) {
     let v = fovCache.get(i);
@@ -664,7 +662,7 @@
   function updateFov() {
     const src = map.getSource('fov'), selSrc = map.getSource('sel-fov');
     if (!src || !selSrc) return;
-    const key = (fovOn ? '1' : '0') + [...active].join(',') + (showOld ? 'o' : '');
+    const key = (fovOn ? '1' : '0') + [...active].join(',');
     if (key !== fovKey) {
       fovKey = key;
       const out = [];
@@ -746,6 +744,7 @@
   const geo = demoGeo() || navigator.geolocation;
   const btnLocate = $('btn-locate');
   let me = null, meMarker = null, watchId = null, following = false, firstFix = true;
+  let goalZoom = null;   // zoom visé au départ du suivi : un relevé GPS qui arrive pendant l'animation ne doit pas l'annuler
   let trip = 0, tripFrom = null, nearest = -1, compass = null;
 
   function accFeature() {
@@ -817,12 +816,13 @@
     if (firstFix) {
       firstFix = false;
       const inside = me.lo > BOUNDS[0][0] && me.lo < BOUNDS[1][0] && me.la > BOUNDS[0][1] && me.la < BOUNDS[1][1];
-      if (inside) {
-        setFollow(true);
-        map.easeTo({ center: [me.lo, me.la], zoom: Math.max(map.getZoom(), 16), duration: 900 });
-      } else toast('Vous êtes en dehors de Paris : la carte reste centrée sur la ville.');
+      setFollow(true);
+      goalZoom = Math.max(map.getZoom(), inside ? 16 : 13);
+      map.easeTo({ center: [me.lo, me.la], zoom: goalZoom, duration: 900 });
+      if (!inside) toast('Hors de Paris, seuls les radars sont recensés, pas les caméras.');
     } else if (following) {
-      map.easeTo({ center: [me.lo, me.la], duration: 700, easing: t => t });
+      if (goalZoom != null && map.getZoom() > goalZoom - 0.05) goalZoom = null;
+      map.easeTo({ center: [me.lo, me.la], ...(goalZoom != null ? { zoom: goalZoom } : {}), duration: 700, easing: t => t });
     }
     updateHud();
   }
@@ -870,15 +870,18 @@
     setFollow(!following);
     if (following) {
       closeSheets();
-      map.easeTo({ center: [me.lo, me.la], zoom: Math.max(map.getZoom(), 16), duration: 600 });
+      goalZoom = Math.max(map.getZoom(), 16);
+      map.easeTo({ center: [me.lo, me.la], zoom: goalZoom, duration: 600 });
     }
   });
+  map.on('zoomstart', e => { if (e.originalEvent) goalZoom = null; });   // la personne zoome elle-même
   map.on('dragstart', e => { if (e.originalEvent && following) setFollow(false); });
 
   $('hud-near').addEventListener('click', () => { if (nearest >= 0) select(nearest); });
   $('hud-seen').addEventListener('click', () => {
     if (seen && seen.first >= 0) select(seen.first);
-    else toast(seen ? 'Aucune caméra recensée ne couvre votre position.' : 'Recentrez la carte sur vous pour calculer les caméras qui vous voient.');
+    else toast(seen ? 'Aucune caméra recensée ne couvre votre position.'
+      : me ? 'Les champs de vision ne sont pas encore chargés.' : 'Activez la localisation pour savoir quelles caméras vous voient.');
   });
   $('hud-trip').addEventListener('click', () => {
     if (trip < 1) return;
@@ -887,8 +890,10 @@
     toast('Compteur de distance remis à zéro.');
   });
 
-  // demande la position dès l'ouverture (Safari affiche alors sa fenêtre d'autorisation)
-  setTimeout(startWatch, 0);
+  // position déjà autorisée lors d'une visite précédente : on la reprend ; sinon on attend le clic sur le bouton
+  if (geo === navigator.geolocation) {
+    navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});
+  }
 
   let toastTimer;
   function toast(msg) {

@@ -21,3 +21,14 @@ Puis ouvrir http://localhost:8765. C'est un site statique : `render.yaml` permet
 
 Fond de carte © OpenFreeMap, © OpenMapTiles, données © contributeurs OpenStreetMap (ODbL). Hauteurs et relief : IGN.
 Les scripts de calcul et leurs tests sont dans `tools/`.
+
+`data/fov.js` est dérivé des bâtiments d'OpenStreetMap et `data/troncons.json` de ses radars tronçons : ces deux fichiers sont sous licence ODbL.
+
+## Refaire les données
+
+`pip install -r tools/requirements.txt`, puis dans cet ordre (les arguments sont en tête de chaque script) :
+
+1. **Caméras :** `build_data.py`, `parse_arrete.py` puis `merge_2023.py`, et `add_extra.py`. `merge_gmap.py` est facultatif.
+2. **Terrain :** `fetch_buildings.py`, `fetch_walls.py`, `fetch_heights.py`, puis `fetch_relief.py`, qui a besoin de la liste finale des caméras.
+3. **Champs de vision :** `build_fov.py`. À relancer dès que `data/cameras.js` change, car les deux fichiers suivent le même ordre.
+4. **Tests :** `node tools/test_fov.js data/fov.js` et `python -I tools/test_fov.py`.
