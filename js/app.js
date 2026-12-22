@@ -5,9 +5,9 @@
   // arrêtés trouvés par la mise à jour quotidienne : à la suite, car les champs de vision suivent l'ordre de la base
   const nBase = cams.length;
   (window.CAMERAS_NEW || []).forEach(c => {
-    const old = c.z && cams.find(x => x.id === c.z);
+    const old = c.rep && cams.find(x => x.id === c.rep);
     if (old) Object.assign(old, { id: c.id, e: c.e, pv: c.pv });   // autorisation renouvelée
-    else if (!c.z) cams.push(c);
+    else if (!c.rep) cams.push(c);
   });
   // une autorisation temporaire dont la date de fin est passée n'est plus active
   const today = new Date().toLocaleDateString('sv-SE');
@@ -22,14 +22,7 @@
     { id: 'ret', label: 'Retirées', long: 'Retirée ou autorisation finie' },
   ].filter(c => totals[c.id]);
   const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-  const ZONES = {
-    town: 'Voie publique', traffic: 'Circulation', building: 'Bâtiment', entrance: 'Entrée',
-    parking: 'Parking', bank: 'Banque', atm: 'Distributeur', street: 'Rue', shop: 'Commerce',
-    area: 'Zone', school: 'École', door: 'Porte', mall: 'Centre commercial', stairs: 'Escalier',
-    commercial: 'Commerce', lock: 'Écluse', 'station platform': 'Quai',
-  };
   const TOWNS = { 91170: 'Viry-Châtillon', 92100: 'Boulogne-Billancourt', 93170: 'Bagnolet', 93200: 'Saint-Denis', 93: 'Seine-Saint-Denis (autoroute A1)' };
-  const TYPES = { fixed: 'Fixe', dome: 'Dôme', panning: 'Orientable' };
   const STYLES = {
     light: 'https://tiles.openfreemap.org/styles/positron',
     dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -477,7 +470,7 @@
     badge.append(el('i'), document.createTextNode(cat.long));
     body.append(badge);
 
-    const title = el('h2', '', c.n || c.k || 'Caméra de surveillance');
+    const title = el('h2', '', c.n);
     const sub = el('p', 'sub', c.cp ? `${c.cp} ${TOWNS[c.cp] || 'Paris'}` : '');
     body.append(title, sub);
 
@@ -490,12 +483,7 @@
       return d.lastChild;
     };
     fact('Opérateur', c.o || 'Préfecture de police de Paris', true);
-    fact('Dispositif', c.n && c.k ? c.k : '', true);
-    fact('Type', TYPES[c.t] || c.t);
-    fact('Zone filmée', ZONES[c.z] || c.z);
-    fact('Limite', c.v ? `${c.v} km/h` : '');
     fact('Sur place', c.nb > 1 ? `${c.nb} caméras à cet emplacement` : '', true);
-    fact('Dernier relevé', c.y);
     fact('Mise en service', c.d);
     if (c.e) fact(c.c === 'ret' ? 'Autorisée jusqu\'au' : 'Fin de l\'autorisation', c.e.split('-').reverse().join('/'));
     fact(c.e ? 'N° arrêté' : 'N° du site', c.id);
@@ -509,6 +497,22 @@
     if (me) fact('Distance', `À ${fmtDist(metres(me, c))} de vous`, true).id = 'dist-dd';
     fact('Coordonnées', `${c.la.toFixed(5)}, ${c.lo.toFixed(5)}`, facts.querySelectorAll('div:not(.wide)').length % 2 === 0);
     body.append(facts);
+
+    // plusieurs sites officiels au même point : un seul est cliquable sur la carte
+    const others = cams.map((x, j) => j).filter(j => j !== i && cams[j].la === c.la && cams[j].lo === c.lo && shown(cams[j]));
+    if (others.length) {
+      const box = el('div', 'others');
+      box.append(el('p', 'others-k', others.length > 1 ? `${others.length} autres sites au même endroit` : 'Autre site au même endroit'));
+      for (const j of others) {
+        const b = el('button', 'other');
+        b.type = 'button';
+        b.style.setProperty('--c', `var(--${cams[j].c})`);
+        b.append(el('i'), el('span', '', cams[j].n), el('span', 'other-id', `n° ${cams[j].id}`));
+        b.addEventListener('click', () => select(j));
+        box.append(b);
+      }
+      body.append(box);
+    }
 
     const actions = el('div', 'actions');
     const sv = el('a', 'btn primary', 'Voir la rue');
@@ -548,18 +552,20 @@
         const p = j?.features?.[0]?.properties;
         if (!p || token !== reverseToken) return;
         const addr = [p.name, [p.postcode, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-        if (!c.n && !c.k) { title.textContent = p.name || title.textContent; sub.textContent = [p.postcode, p.city].filter(Boolean).join(' '); }
-        else sub.textContent = c.n ? `Près de ${addr}` : addr;
+        sub.textContent = `Près de ${addr}`;
       })
       .catch(() => {});
   }
 
+  let focusBefore = null;   // élément à reprendre au clavier une fois la fiche fermée
   function openSheet(s, modal) {
+    if (!document.querySelector('.sheet.open')) focusBefore = document.activeElement;
     for (const o of [sheet, info]) if (o !== s) hide(o);
     s.style.transform = '';
     s.classList.add('open');
     s.setAttribute('aria-hidden', 'false');
     scrim.hidden = !modal;
+    s.focus({ preventScroll: true });
   }
   function hide(s) {
     s.classList.remove('open');
@@ -567,6 +573,9 @@
     s.setAttribute('aria-hidden', 'true');
   }
   function closeSheets() {
+    // pas vers la recherche : sur un téléphone, le clavier se rouvrirait
+    if (document.activeElement?.closest('.sheet') && focusBefore && focusBefore !== $('q')) focusBefore.focus({ preventScroll: true });
+    focusBefore = null;
     hide(sheet); hide(info);
     scrim.hidden = true;
     if (selected >= 0 || selRadar >= 0) {

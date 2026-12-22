@@ -34,7 +34,7 @@ if (process.argv[2]) {
   }
   if (process.argv[4]) {
     load(process.argv[4]);
-    const added = window.CAMERAS_NEW.filter(c => !c.z);
+    const added = window.CAMERAS_NEW.filter(c => !c.rep);
     check('caméras ajoutées : une zone, ou marquées sans zone', added.every(c => c.f ? !c.nz : c.nz), `${added.length} ajoutées`);
     F.d.push(...added.filter(c => c.f).map(c => c.f));      // contrôlées comme les autres
   }

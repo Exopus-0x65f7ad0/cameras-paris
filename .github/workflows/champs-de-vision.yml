@@ -33,6 +33,8 @@ jobs:
           python -I tools/fetch_relief.py data/cameras.js "$RUNNER_TEMP/t/relief"
       - name: Calculer
         run: python -I tools/build_fov.py data/cameras.js "$RUNNER_TEMP/t/buildings.json" "$RUNNER_TEMP/fov.js" "$RUNNER_TEMP/t/walls.json" "$RUNNER_TEMP/t/heights.json" "$RUNNER_TEMP/t/relief"
+      - name: Recalculer les caméras ajoutées depuis (data/nouvelles.js)
+        run: python -I tools/fov_new.py --all "$RUNNER_TEMP/t/buildings.json" "$RUNNER_TEMP/t/walls.json"
       - name: Contrôler avant de remplacer
         run: |
           node tools/test_fov.js "$RUNNER_TEMP/fov.js" data/cameras.js data/nouvelles.js
@@ -40,7 +42,7 @@ jobs:
       - name: Enregistrer
         run: |
           cp "$RUNNER_TEMP/fov.js" data/fov.js
-          git add data/fov.js
+          git add data/fov.js data/nouvelles.js
           if git diff --cached --quiet; then echo "Rien de nouveau"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

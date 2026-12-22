@@ -247,6 +247,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   visibility: hidden;
 }
 .sheet.open { transform: translateY(0); visibility: visible; }
+.sheet:focus { outline: none; }
 .sheet.dragging { transition: none; }
 .sheet.tall { max-height: 88dvh; }
 .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
@@ -272,6 +273,11 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .facts dd { margin: 2px 0 0; font-weight: 550; overflow-wrap: anywhere; }
 dl { margin: 0; }
 
+.others { margin: 0 0 16px; }
+.others-k { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.other { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 8px 13px; margin-top: 6px; border: 1px solid var(--line); border-radius: 14px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.other i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.other-id { margin-left: auto; flex: none; font-size: 13px; color: var(--muted); }
 .actions { display: flex; gap: 10px; }
 .btn {
   flex: 1;

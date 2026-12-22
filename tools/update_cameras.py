@@ -4,7 +4,7 @@ Usage : python tools/update_cameras.py          (mise à jour quotidienne, deman
         python tools/update_cameras.py --check  (relit les arrêtés déjà connus et compare avec data/cameras.js)
 
 Source : Bulletin officiel de la Ville de Paris, https://bovp.apps.paris.fr (arrêtés « DUPA » de la Préfecture).
-Si l'adresse est déjà connue, l'autorisation est prolongée (z = numéro de l'arrêté remplacé). Une caméra n'est ajoutée que si l'arrêté se lit sans ambiguïté : police, une seule adresse d'installation, une date
+Si l'adresse est déjà connue, l'autorisation est prolongée (rep = numéro de l'arrêté remplacé). Une caméra n'est ajoutée que si l'arrêté se lit sans ambiguïté : police, une seule adresse d'installation, une date
 de fin, adresse trouvée au numéro près. Sinon l'arrêté est listé dans a_verifier.md, et rien n'est ajouté.
 data/arretes.json : arrêtés déjà traités. data/nouvelles.js : caméras ajoutées ; fov_new.py calcule ensuite leur champ de vision.
 """
@@ -117,9 +117,9 @@ def renew(cams, known, num, cam, pos):
         old = next((k for k, c in known.items() if here(c)), None)       # caméra de la base
         if old is None:
             return False
-        entry = next((c for c in cams if c.get("z") == old), None)       # déjà prolongée une fois
+        entry = next((c for c in cams if c.get("rep") == old), None)       # déjà prolongée une fois
         if entry is None:
-            entry = {"z": old}
+            entry = {"rep": old}
             cams.append(entry)
     entry.update(id=num, e=cam["e"])
     entry.pop("pv", None)
@@ -145,7 +145,7 @@ def main():
     titles = listing()
     if "--check" in sys.argv:
         for c in rd(os.path.join(DATA, "nouvelles.js"), []):
-            known[c["id"]] = {**known.get(c.get("z"), {}), **c}
+            known[c["id"]] = {**known.get(c.get("rep"), {}), **c}
         bad = 0
         for k, t in titles.items():
             if "'autorisation d" in " '" + t.replace("’", "'").replace(" autorisation", "'autorisation"):
@@ -192,7 +192,8 @@ def main():
     if todo:
         with open(os.path.join(ROOT, "a_verifier.md"), "w", encoding="utf-8") as f:
             f.write("Ces arrêtés n'ont pas pu être ajoutés automatiquement :\n\n")
-            f.writelines(f"- [{t}]({SITE + 'doc_num.php?explnum_id=' + str(k) if k else 'https://www.data.gouv.fr/datasets/' + PP_MAP}) : {why}\n" for k, t, why in todo)
+            # « @ » suivi d'un espace invisible : GitHub ne prévient personne
+            f.writelines(f"- [{t}]({SITE + 'doc_num.php?explnum_id=' + str(k) if k else 'https://www.data.gouv.fr/datasets/' + PP_MAP}) : {why}\n" for k, t, why in ((k, t.replace("@", "@\u200b"), why.replace("@", "@\u200b")) for k, t, why in todo))
     with open(seen_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(sorted(seen), f)
     with open(new_path, "w", encoding="utf-8", newline="\n") as f:

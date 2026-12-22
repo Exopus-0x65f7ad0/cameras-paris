@@ -35,7 +35,7 @@ MANUAL = {
 }
 # Remplacements que la ressemblance des noms ne suffit pas à trouver : ancien numéro -> nouveau.
 RENUM = {"49795": "17777", "47356": "17356", "32762": "14083", "69340": "08036"}
-SAME_SPOT = {"97325T": "97325"}       # deuxième caméra au même endroit
+SAME_SPOT = {"97325T": "97325"}       # deux lignes distinctes dans l'annexe 1, au même endroit
 
 
 def words(s):
@@ -48,7 +48,7 @@ def clean(n):
     n = re.sub(r"\s*[–—-]\s*Seine$", " — Seine", n.strip())
     n = re.sub(r"\s+[–-]\s*|\s*–\s*", " — ", n)
     n = re.sub(r"([a-zé])([A-Z][a-zé]+)", lambda m: m[1] + " " + m[2] if m[1] + m[2][0] not in ("cD", "cM") else m[0], n)
-    n = n.replace("ruedu", "rue du").replace("Pontau", "Pont au").replace("’", "'")
+    n = n.replace("ruedu", "rue du").replace("Charlesde", "Charles de").replace("Pontau", "Pont au").replace("’", "'")
     return re.sub(r"\s+", " ", n)
 
 
